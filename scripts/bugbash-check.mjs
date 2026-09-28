@@ -1,0 +1,191 @@
+// Adversarial API/lifecycle checks in installed Google Chrome.
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('../playground', import.meta.url))
+const server = await createServer({ configFile: `${root}/vite.config.ts`, logLevel: 'error', server: { port: 5201, strictPort: true } })
+await server.listen()
+let browser
+let failures = 0
+async function check(name, fn, fallback = false) {
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  let timeout
+  try {
+    if (fallback) await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) { return type === 'webgl2' ? null : get.call(this, type, ...args) }
+    })
+    await page.goto('http://localhost:5201/test.html')
+    await page.waitForFunction(() => window.__ready)
+    await page.evaluate(async (srcBase) => {
+      window.srcBase = srcBase
+      window.Badge = Object.values(window.__cases)[0].constructor
+      window.wait = ms => new Promise(r => setTimeout(r, ms))
+      window.settle = promise => Promise.race([promise.then(() => 'ready', () => 'rejected'), wait(1500).then(() => 'pending')])
+      window.art = '<svg viewBox="0 0 20 10"><rect width="20" height="10" fill="currentColor"/></svg>'
+      window.make = options => {
+        const host = document.createElement('div')
+        host.style.cssText = 'width:100px;height:100px'
+        document.body.append(host)
+        return new Badge(host, { svg: art, onError() {}, ...options })
+      }
+    }, '/@fs' + fileURLToPath(new URL('../src/', import.meta.url)))
+    assert.equal(await Promise.race([page.evaluate(fn), new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('check timed out')), 10000) })]), true)
+    await page.waitForTimeout(30)
+    assert.deepEqual(errors, [], 'uncaught browser errors')
+    console.log(`✓ ${name}`)
+  } catch(e) { failures++; console.error(`✗ ${name}: ${e.message}`) }
+  finally { clearTimeout(timeout); await page.close() }
+}
+try {
+  browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] })
+  await check('destroy settles pending ready', async () => { const b = make(); b.destroy(); return await settle(b.ready) === 'rejected' })
+  await check('destroy suppresses late load errors', async () => {
+    let errors = 0
+    const b = make({ svg: '<svg><path', quality: 64, onError() { errors++ } })
+    b.update({ svg: '<svg><invalid' }); b.destroy(); await wait(100)
+    return errors === 0
+  })
+  await check('one-pixel badges become ready', async () => { const b = make(); b.host.style.width = b.host.style.height = '1px'; return await settle(b.ready) === 'ready' })
+  await check('NaN quality cannot break rendering', async () => { const b = make({ quality: NaN }); return await settle(b.ready) === 'ready' })
+  await check('invalid spin cannot poison motion state', async () => { const b = make(); await b.ready; b.spin(NaN); b.frame(1/60); return Number.isFinite(b.yaw.x) && Number.isFinite(b.yaw.target) })
+  await check('drag cancellation on interaction update', async () => {
+    const b = make({ interaction: 'drag' }); await b.ready
+    b.drag = { id: 99, x: 0, y: 0, yaw: 0, pitch: 0, t: performance.now(), vx: 500 }
+    b.update({ interaction: 'none' }); return b.drag === null && !b.coasting
+  })
+  await check('SVG preparation does not execute event handlers', async () => {
+    window.__svgExecuted = false
+    const b = make({ svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image href="data:image/png;base64,broken" onerror="window.__svgExecuted=true"/><circle r="4" cx="5" cy="5"/></svg>' })
+    await settle(b.ready); await wait(150); return !window.__svgExecuted
+  })
+  await check('single gradient retains enamel colours in auto mode', async () => {
+    const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
+    const svg = '<svg viewBox="0 0 10 10"><defs><linearGradient id="a"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="10" height="10" fill="url(#a)"/></svg>'
+    return prepareSvg(svg, { mode:'auto', color:'#fff', frame:null, outline:'auto', autoOutline:.012 }, 64).mode === 'cloisonne'
+  })
+  await check('fallback accepts namespace-free SVG', async () => { const b = make(); return await settle(b.ready) === 'ready' }, true)
+  await check('fallback uses currentColor and updates it', async () => {
+    const b = make({ svg: art.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), color:'#ff0000' }); await b.ready
+    const pixel = () => [...b.canvas.getContext('2d').getImageData(50,50,1,1).data]
+    const first = pixel(); b.update({color:'#0000ff'}); await wait(150); const second = pixel()
+    return first[0] > 200 && second[2] > 200
+  }, true)
+  await check('fallback preserves non-square SVG aspect ratio', async () => {
+    const b = make({ svg: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>' }); await b.ready
+    return b.canvas.getContext('2d').getImageData(50,15,1,1).data[3] === 0
+  }, true)
+  await check('stale fallback decoding cannot overwrite newer artwork', async () => {
+    const b = make({svg: art}); await b.ready
+    const decode = HTMLImageElement.prototype.decode
+    let calls = 0
+    HTMLImageElement.prototype.decode = async function() { await decode.call(this); if (++calls === 1) await wait(200) }
+    b.update({color:'#ff0000'}); await wait(30); b.update({color:'#0000ff'}); await wait(350)
+    b.host.style.width = b.host.style.height = '101px'; await wait(100)
+    const p = b.canvas.getContext('2d').getImageData(50,50,1,1).data
+    return p[2] > 200 && p[0] < 10
+  }, true)
+  await check('context restore rebuilds textures', async () => {
+    const b = make(); await b.ready
+    const renderer = b.renderer
+    const ext = renderer.gl.getExtension('WEBGL_lose_context')
+    const restored = new Promise(resolve => renderer.canvas.addEventListener('webglcontextrestored', resolve, {once:true}))
+    ext.loseContext(); await wait(100); ext.restoreContext(); await restored; await wait(200)
+    b.toDataURL()
+    return b.maps.entry.generation === renderer.generation && renderer.gl.getError() === renderer.gl.NO_ERROR
+  })
+  await check('context restore during environment download', async () => {
+    const fetchOriginal = window.fetch
+    window.fetch = async (...args) => {
+      if (String(args[0]).includes('slow.hdr')) { await wait(400); return fetchOriginal('/env/studio.hdr') }
+      return fetchOriginal(...args)
+    }
+    const b = make({ environment: {url:'/slow.hdr'} })
+    const renderer = b.renderer
+    const ext = renderer.gl.getExtension('WEBGL_lose_context')
+    const restored = new Promise(resolve => renderer.canvas.addEventListener('webglcontextrestored', resolve, {once:true}))
+    ext.loseContext(); await wait(100); ext.restoreContext(); await restored
+    const ready = await settle(b.ready); await wait(300)
+    b.toDataURL()
+    return ready === 'ready' && renderer.gl.getError() === renderer.gl.NO_ERROR
+  })
+  await check('modern CSS material colours convert to sRGB', async () => {
+    const {parseColor} = await import(srcBase + 'color.ts')
+    const [r,g,b] = parseColor('color(srgb 1 0 0)')
+    return r > .99 && g < .01 && b < .01
+  })
+  await check('oversized environment fails cleanly before GPU upload', async () => {
+    const errors = []
+    const b = make({onError(error) { errors.push(error.message) }})
+    await b.ready
+    const gl = b.renderer.gl
+    const get = gl.getParameter.bind(gl)
+    gl.getParameter = parameter => parameter === gl.MAX_TEXTURE_SIZE ? 8 : get(parameter)
+    b.update({environment:{url:'/env/studio.hdr?texture-limit-check'}})
+    await wait(500)
+    gl.getParameter = get
+    return errors.length === 1 && errors[0].includes('GPU texture limit') && gl.getError() === gl.NO_ERROR
+  })
+  await check('SVG load errors always reject asynchronously', async () => {
+    const {loadSvgSource} = await import(srcBase + 'svg/load.ts')
+    try { const promise = loadSvgSource('data:image/svg+xml,%broken'); return await settle(promise) === 'rejected' }
+    catch { return false }
+  })
+  await check('detached unsized hosts initialize when attached', async () => {
+    const host = document.createElement('div')
+    const b = new Badge(host, {svg:art}); document.body.append(host)
+    return await settle(b.ready) === 'ready' && host.getAttribute('role') === 'img'
+  })
+  await check('destroy suppresses late network rejection', async () => {
+    const fetchOriginal = window.fetch
+    window.fetch = async (...args) => { if (String(args[0]).includes('late.svg')) { await wait(100); throw new Error('offline') }; return fetchOriginal(...args) }
+    let errors = 0
+    const b = make({svg:'/late.svg', quality:64, onError(){errors++}})
+    b.update({svg:'/late.svg?v=2'}); await wait(30); b.destroy(); await wait(200)
+    return errors === 0 && await settle(b.ready) === 'rejected'
+  })
+  await check('rapid artwork updates keep the latest result', async () => {
+    const b = make(); await b.ready
+    const fetchOriginal = window.fetch
+    window.fetch = async (...args) => { if (String(args[0]).includes('slow.svg')) { await wait(200); return new Response(art) }; return fetchOriginal(...args) }
+    b.update({svg:'/slow.svg'}); await wait(20); b.update({svg:art.replace('20 10','40 40')}); await wait(500)
+    const key = b.maps.key
+    const c = make({svg:art.replace('20 10','40 40')}); await c.ready
+    return key === c.maps.key
+  })
+  await check('removing custom element artwork clears stale canvas', async () => {
+    await import(srcBase + 'element/index.ts')
+    const el = document.createElement('metallic-badge'); el.setAttribute('src',art); document.body.append(el); await el.ready
+    el.removeAttribute('src'); await wait(20); return !el.shadowRoot.querySelector('canvas')
+  })
+  await check('reduced motion suppresses programmatic spin and glint', async () => {
+    const b = make(); await b.ready
+    window.matchMedia = () => ({matches:true})
+    b.spin(); b.glint()
+    return !b.spinning && b.shineStart === -1
+  })
+  await check('lost pointer capture ends dragging without inertia', async () => {
+    const b = make({interaction:'drag'}); await b.ready
+    b.drag = {id:99, x:0, y:0, yaw:0, pitch:0, t:performance.now(), vx:1000}
+    b.canvas.dispatchEvent(new PointerEvent('lostpointercapture',{pointerId:99}))
+    return b.drag === null && !b.coasting && b.yaw.v === 0
+  })
+  await check('custom element preserves explicit labels and clears generated labels', async () => {
+    await import(srcBase + 'element/index.ts')
+    const el = document.createElement('metallic-badge'); el.options = {svg:art}; el.setAttribute('alt','First'); document.body.append(el); await el.ready
+    el.removeAttribute('alt'); await wait(30)
+    const removed = !el.hasAttribute('aria-label')
+    el.setAttribute('aria-label','Explicit'); el.setAttribute('alt','Second'); await wait(30)
+    return removed && el.getAttribute('aria-label') === 'Explicit'
+  })
+  await check('custom element alt changes update accessible name', async () => {
+    await import(srcBase + 'element/index.ts')
+    const el = document.createElement('metallic-badge'); el.options = {svg: art}; el.setAttribute('alt','First'); document.body.append(el); await el.ready
+    el.setAttribute('alt','Second'); await wait(30); return el.getAttribute('aria-label') === 'Second'
+  })
+} finally { await browser?.close(); await server.close() }
+process.exitCode = failures ? 1 : 0

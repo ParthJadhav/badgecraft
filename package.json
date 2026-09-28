@@ -1,0 +1,123 @@
+{
+  "name": "metallic-badge",
+  "version": "0.1.0",
+  "description": "Turn any SVG into a physically-based, interactive metallic enamel badge (WebGL2). Works with React, Vue, Web Components and vanilla JS.",
+  "keywords": [
+    "badge",
+    "svg",
+    "webgl",
+    "pbr",
+    "metal",
+    "enamel",
+    "achievement",
+    "award",
+    "react",
+    "vue",
+    "web-component"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "./dist/element.js",
+    "./dist/element.cjs"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./react": {
+      "import": {
+        "types": "./dist/react.d.ts",
+        "default": "./dist/react.js"
+      },
+      "require": {
+        "types": "./dist/react.d.cts",
+        "default": "./dist/react.cjs"
+      }
+    },
+    "./vue": {
+      "import": {
+        "types": "./dist/vue.d.ts",
+        "default": "./dist/vue.js"
+      },
+      "require": {
+        "types": "./dist/vue.d.cts",
+        "default": "./dist/vue.cjs"
+      }
+    },
+    "./element": {
+      "import": {
+        "types": "./dist/element.d.ts",
+        "default": "./dist/element.js"
+      },
+      "require": {
+        "types": "./dist/element.d.cts",
+        "default": "./dist/element.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "docs/*.jpg",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build:worker": "node scripts/build-worker.mjs",
+    "build": "pnpm build:worker && tsup",
+    "dev": "pnpm build:worker && vite playground",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm build:worker && vitest run",
+    "test:browser": "pnpm build:worker && node scripts/browser-check.mjs",
+    "test:bugbash": "pnpm build:worker && node scripts/bugbash-check.mjs",
+    "test:package": "pnpm build && node scripts/package-check.mjs",
+    "benchmark": "pnpm build:worker && node scripts/benchmark.mjs",
+    "perf:profile": "pnpm build:worker && node scripts/profile.mjs",
+    "prepublishOnly": "pnpm verify",
+    "test:quality": "pnpm build:worker && node scripts/quality-check.mjs",
+    "doctor": "node scripts/react-doctor.mjs",
+    "verify": "pnpm typecheck && pnpm test && pnpm test:package && pnpm doctor"
+  },
+  "peerDependencies": {
+    "react": ">=17",
+    "vue": ">=3.3"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "@vitejs/plugin-vue": "^6.0.9",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.63.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "tsup": "^8.5.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.3.1",
+    "vitest": "^5.0.2",
+    "vue": "^3.5.43"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

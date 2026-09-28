@@ -1,0 +1,545 @@
+/** GLSL ES 3.00 sources. */
+
+const common = /* glsl */ `
+const float PI = 3.14159265359;
+
+// Equirectangular mapping. u = 0.5 looks along +z (towards the viewer), v = 0 is straight up.
+vec2 dirToUv(vec3 d, float rotation) {
+  float u = atan(d.x, d.z) * (0.5 / PI) + 0.5 + rotation;
+  float v = acos(clamp(d.y, -1.0, 1.0)) / PI;
+  return vec2(u, v);
+}
+
+vec3 uvToDir(vec2 uv) {
+  float phi = (uv.x - 0.5) * 2.0 * PI;
+  float theta = uv.y * PI;
+  return vec3(sin(theta) * sin(phi), cos(theta), sin(theta) * cos(phi));
+}
+`
+
+export const fullscreenVertex = /* glsl */ `#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+`
+
+export const MAX_LIGHTS = 8
+
+export const envGenerateFragment = /* glsl */ `#version 300 es
+precision highp float;
+${common}
+uniform vec2 uSize;
+uniform vec3 uTop;
+uniform vec3 uHorizon;
+uniform vec3 uBottom;
+uniform int uLightCount;
+uniform vec3 uLightDir[${MAX_LIGHTS}];
+uniform vec3 uLightColor[${MAX_LIGHTS}];
+uniform vec4 uLightShape[${MAX_LIGHTS}]; // tan(half width), tan(half height), softness, circle?
+uniform float uScale;
+out vec4 outColor;
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / uSize;
+  vec3 d = uvToDir(uv);
+  vec3 col = d.y > 0.0
+    ? mix(uHorizon, uTop, pow(d.y, 0.55))
+    : mix(uHorizon, uBottom, pow(-d.y, 0.4));
+  for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+    if (i >= uLightCount) break;
+    vec3 c = uLightDir[i];
+    float cd = dot(d, c);
+    if (cd <= 0.02) continue;
+    vec3 up = abs(c.y) > 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+    vec3 right = normalize(cross(up, c));
+    vec3 upv = cross(c, right);
+    vec2 p = vec2(dot(d, right), dot(d, upv)) / cd;
+    vec4 s = uLightShape[i];
+    float soft = clamp(s.z, 0.02, 1.0);
+    float e;
+    if (s.w > 0.5) {
+      e = length(p) / s.x;
+    } else {
+      vec2 q = abs(p) / s.xy;
+      e = pow(pow(q.x, 8.0) + pow(q.y, 8.0), 0.125);
+    }
+    float m = 1.0 - smoothstep(1.0 - soft, 1.0, e);
+    col += uLightColor[i] * m;
+  }
+  outColor = vec4(col * uScale, 1.0);
+}
+`
+
+const sampling = /* glsl */ `
+vec2 hammersley(int i, int n) {
+  uint b = uint(i);
+  b = (b << 16u) | (b >> 16u);
+  b = ((b & 0x55555555u) << 1u) | ((b & 0xAAAAAAAAu) >> 1u);
+  b = ((b & 0x33333333u) << 2u) | ((b & 0xCCCCCCCCu) >> 2u);
+  b = ((b & 0x0F0F0F0Fu) << 4u) | ((b & 0xF0F0F0F0u) >> 4u);
+  b = ((b & 0x00FF00FFu) << 8u) | ((b & 0xFF00FF00u) >> 8u);
+  return vec2(float(i) / float(n), float(b) * 2.3283064365386963e-10);
+}
+
+mat3 tangentFrame(vec3 n) {
+  vec3 up = abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+  vec3 t = normalize(cross(up, n));
+  return mat3(t, cross(n, t), n);
+}
+`
+
+export const prefilterFragment = /* glsl */ `#version 300 es
+precision highp float;
+${common}
+${sampling}
+uniform sampler2D uSrc;
+uniform vec2 uSize;
+uniform float uRoughness;
+uniform float uTexelSolidAngle;
+out vec4 outColor;
+const int SAMPLES = 256;
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / uSize;
+  // The mirror level is a resample, not a convolution. Preserve crisp studio
+  // cards and skip 256 identical GGX samples over the largest mip level.
+  if (uRoughness <= 0.001) {
+    outColor = vec4(textureLod(uSrc, uv, 0.0).rgb, 1.0);
+    return;
+  }
+  vec3 N = uvToDir(uv);
+  float a = max(uRoughness * uRoughness, 1e-4);
+  float a2 = a * a;
+  mat3 tbn = tangentFrame(N);
+  vec3 sum = vec3(0.0);
+  float wsum = 0.0;
+  for (int i = 0; i < SAMPLES; i++) {
+    vec2 xi = hammersley(i, SAMPLES);
+    float phi = 2.0 * PI * xi.x;
+    float cosT = sqrt((1.0 - xi.y) / (1.0 + (a2 - 1.0) * xi.y));
+    float sinT = sqrt(1.0 - cosT * cosT);
+    vec3 H = tbn * vec3(cos(phi) * sinT, sin(phi) * sinT, cosT);
+    float NdH = dot(N, H);
+    vec3 L = 2.0 * NdH * H - N;
+    float NdL = dot(N, L);
+    if (NdL > 0.0) {
+      float d = NdH * NdH * (a2 - 1.0) + 1.0;
+      float D = a2 / (PI * d * d);
+      float pdf = D * 0.25;
+      float saSample = 1.0 / (float(SAMPLES) * pdf + 1e-5);
+      float lod = max(0.5 * log2(saSample / uTexelSolidAngle) + 1.0, 0.0);
+      sum += textureLod(uSrc, dirToUv(L, 0.0), lod).rgb * NdL;
+      wsum += NdL;
+    }
+  }
+  outColor = vec4(sum / max(wsum, 1e-4), 1.0);
+}
+`
+
+export const irradianceFragment = /* glsl */ `#version 300 es
+precision highp float;
+${common}
+${sampling}
+uniform sampler2D uSrc;
+uniform vec2 uSize;
+uniform float uTexelSolidAngle;
+out vec4 outColor;
+const int SAMPLES = 512;
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / uSize;
+  vec3 N = uvToDir(uv);
+  mat3 tbn = tangentFrame(N);
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < SAMPLES; i++) {
+    vec2 xi = hammersley(i, SAMPLES);
+    float phi = 2.0 * PI * xi.x;
+    float cosT = sqrt(1.0 - xi.y);
+    float sinT = sqrt(xi.y);
+    vec3 L = tbn * vec3(cos(phi) * sinT, sin(phi) * sinT, cosT);
+    float pdf = cosT / PI;
+    float saSample = 1.0 / (float(SAMPLES) * pdf + 1e-5);
+    float lod = max(0.5 * log2(saSample / uTexelSolidAngle) + 1.0, 0.0);
+    sum += textureLod(uSrc, dirToUv(L, 0.0), lod).rgb;
+  }
+  outColor = vec4(sum / float(SAMPLES), 1.0);
+}
+`
+
+export const badgeVertex = /* glsl */ `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aUv;
+layout(location = 1) in float aLip;
+uniform sampler2D uSurface;
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+uniform float uDepth;
+uniform float uThickness;
+uniform float uEdgeTexels;
+uniform float uSide;
+out vec2 vUv;
+out vec3 vWorld;
+out vec3 vLocal;
+
+float roundProfile(float t) {
+  float u = 1.0 - clamp(t, 0.0, 1.0);
+  return sqrt(max(0.0, 1.0 - u * u));
+}
+
+void main() {
+  vec4 s = textureLod(uSurface, aUv, 0.0);
+  float side = uSide == 0.0 ? aLip : uSide;
+  float z = side > 0.0 ? s.r * uDepth : -uThickness * roundProfile(max(s.a, 0.0) / uEdgeTexels);
+  vec3 p = vec3(aUv.x - 0.5, 0.5 - aUv.y, z);
+  vec4 w = uModel * vec4(p, 1.0);
+  vUv = aUv;
+  vWorld = w.xyz;
+  vLocal = p;
+  gl_Position = uViewProj * w;
+}
+`
+
+export const badgeFragment = /* glsl */ `#version 300 es
+precision highp float;
+${common}
+in vec2 vUv;
+in vec3 vWorld;
+in vec3 vLocal;
+
+uniform sampler2D uSurface;
+uniform sampler2D uAlbedo;
+uniform sampler2D uWeights;
+uniform sampler2D uEnvSpec;
+uniform sampler2D uEnvIrr;
+uniform float uEnvMaxLod;
+uniform float uEnvRotation;
+uniform float uEnvScale;
+
+uniform vec4 uMatColor[4]; // linear rgb, useSvgColor
+uniform vec4 uMatA[4];     // metalness, roughness, clearcoat, clearcoat roughness
+uniform vec4 uMatB[4];     // dielectric f0, iridescence, film thickness (nm), flakes
+uniform vec4 uMatC[4];     // brushed, brush direction, flake scale, emissive
+
+uniform mat3 uNormalMatrix;
+uniform vec3 uCamPos;
+uniform float uMapSize;
+uniform float uPixelScale;
+uniform float uDepth;
+uniform float uThickness;
+uniform float uEdgeTexels;
+uniform float uAo;
+uniform float uExposure;
+uniform float uSide;
+uniform int uToneMap;
+uniform float uLocked;
+uniform vec3 uLockedColor;
+uniform float uShine;
+
+out vec4 outColor;
+
+vec3 envSpec(vec3 dir, float roughness) {
+  return textureLod(uEnvSpec, dirToUv(dir, uEnvRotation), roughness * uEnvMaxLod).rgb * uEnvScale;
+}
+
+vec3 envIrr(vec3 dir) {
+  return textureLod(uEnvIrr, dirToUv(dir, uEnvRotation), 0.0).rgb * uEnvScale;
+}
+
+// Karis' analytic approximation of the split-sum BRDF integral.
+vec2 envBRDF(float roughness, float NdV) {
+  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+  vec4 r = roughness * c0 + c1;
+  float a004 = min(r.x * r.x, exp2(-9.28 * NdV)) * r.x + r.y;
+  return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 hash32(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yzz) * p3.zyx);
+}
+
+float noise1(float x) {
+  float i = floor(x);
+  float f = fract(x);
+  float a = hash12(vec2(i, 17.0));
+  float b = hash12(vec2(i + 1.0, 17.0));
+  return mix(a, b, f * f * (3.0 - 2.0 * f));
+}
+
+// Thin-film interference tint (cheap spectral approximation).
+vec3 thinFilm(float cosTheta, float thicknessNm) {
+  float n = 1.4;
+  float cosT = sqrt(max(0.0, 1.0 - (1.0 - cosTheta * cosTheta) / (n * n)));
+  float opd = 2.0 * n * thicknessNm * cosT;
+  vec3 phase = 2.0 * PI * opd / vec3(650.0, 532.0, 450.0);
+  return 0.5 + 0.5 * cos(phase);
+}
+
+vec3 srgbToLinear(vec3 c) {
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+
+vec3 linearToSrgb(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+// Khronos PBR Neutral: keeps base colours faithful, rolls off highlights.
+vec3 toneNeutral(vec3 color) {
+  const float startCompression = 0.8 - 0.04;
+  const float desaturation = 0.15;
+  float x = min(color.r, min(color.g, color.b));
+  float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+  color -= offset;
+  float peak = max(color.r, max(color.g, color.b));
+  if (peak < startCompression) return color;
+  const float d = 1.0 - startCompression;
+  float newPeak = 1.0 - d * d / (peak + d - startCompression);
+  color *= newPeak / peak;
+  float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+  return mix(color, vec3(newPeak), g);
+}
+
+vec3 toneAces(vec3 x) {
+  x *= 0.6;
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+vec3 toneAgx(vec3 v) {
+  const mat3 m = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                      0.0784335999999992, 0.878468636469772, 0.0784336,
+                      0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+  const mat3 mi = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                       -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                       -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+  const float minEv = -12.47393;
+  const float maxEv = 4.026069;
+  v = m * v;
+  v = clamp(log2(max(v, 1e-10)), minEv, maxEv);
+  v = (v - minEv) / (maxEv - minEv);
+  vec3 v2 = v * v;
+  vec3 v4 = v2 * v2;
+  v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+  v = mi * v;
+  return pow(max(v, 0.0), vec3(2.2));
+}
+
+vec3 toneMap(vec3 c) {
+  if (uToneMap == 0) return toneNeutral(c);
+  if (uToneMap == 1) return toneAces(c);
+  if (uToneMap == 2) return toneAgx(c);
+  return c;
+}
+
+void main() {
+  vec4 s = texture(uSurface, vUv);
+  float sd = s.a;
+  // The contour mesh supplies silhouette coverage through MSAA. A second
+  // distance-field alpha cut would expose cracks at the front/back seam.
+  float alpha = 1.0;
+
+  vec4 w = texture(uWeights, vUv);
+  w /= max(w.r + w.g + w.b + w.a, 1e-4);
+
+  if (uLocked > 0.5) {
+    float line = alpha * clamp(w.r + w.a, 0.0, 1.0);
+    if (line <= 0.001) discard;
+    outColor = vec4(linearToSrgb(uLockedColor) * line, line);
+    return;
+  }
+
+  vec3 nLocal;
+  if (uSide > 0.0) {
+    float k = uDepth * uMapSize;
+    nLocal = normalize(vec3(-s.g * k, s.b * k, 1.0));
+  } else {
+    // Flat back with the same rounded edge as the front.
+    float texel = 1.0 / uMapSize;
+    float sx = texture(uSurface, vUv + vec2(texel, 0.0)).a - texture(uSurface, vUv - vec2(texel, 0.0)).a;
+    float sy = texture(uSurface, vUv + vec2(0.0, texel)).a - texture(uSurface, vUv - vec2(0.0, texel)).a;
+    float t = clamp(sd / uEdgeTexels, 0.0, 1.0);
+    float u = 1.0 - t;
+    float dp = t < 1.0 ? u / max(sqrt(max(1.0 - u * u, 1e-4)), 0.05) : 0.0;
+    float k = uThickness * dp / uEdgeTexels * uMapSize * 0.5;
+    nLocal = uSide == 0.0 ? normalize(vec3(-sx, sy, 0.0)) : normalize(vec3(-k * sx, k * sy, -1.0));
+    w = vec4(1.0, 0.0, 0.0, 0.0);
+  }
+  vec3 N = normalize(uNormalMatrix * nLocal);
+  vec3 V = normalize(uCamPos - vWorld);
+
+  vec4 albedo = texture(uAlbedo, vUv);
+  vec3 svg = albedo.rgb; // sRGB texture: already linear
+  float cavity = uSide > 0.0 ? albedo.a : 0.0;
+
+  vec3 baseColor = vec3(0.0);
+  vec4 A = vec4(0.0);
+  vec4 B = vec4(0.0);
+  vec4 C = vec4(0.0);
+  float brushDir = 0.0;
+  float brushBest = -1.0;
+  for (int i = 0; i < 4; i++) {
+    float wi = w[i];
+    baseColor += wi * mix(uMatColor[i].rgb, svg, uMatColor[i].a);
+    A += wi * uMatA[i];
+    B += wi * uMatB[i];
+    C += wi * uMatC[i];
+    float bw = wi * uMatC[i].x;
+    if (bw > brushBest) {
+      brushBest = bw;
+      brushDir = uMatC[i].y;
+    }
+  }
+  float metalness = clamp(A.x, 0.0, 1.0);
+  float roughness = clamp(A.y, 0.02, 1.0);
+  float clearcoat = clamp(A.z, 0.0, 1.0);
+  float ccRoughness = clamp(A.w, 0.02, 1.0);
+  float f0d = B.x;
+  float irid = B.y;
+  float filmNm = B.z;
+  float flakes = B.w;
+  float brushed = C.x;
+  if (uSide < 0.0) {
+    // The back plate gets a lathe-turned finish.
+    brushed = max(brushed, 0.55);
+    brushDir = 0.0;
+  }
+  float flakeScale = max(C.z, 1.0);
+  float emissive = C.w;
+
+  // Brushed metal: streaky normal perturbation along the brushing direction.
+  vec3 Nb = N;
+  if (brushed > 0.001) {
+    vec2 p = vLocal.xy;
+    float coord;
+    vec2 across;
+    if (brushDir < 0.5) { coord = length(p) * 700.0; across = normalize(p + 1e-5); }
+    else if (brushDir < 1.5) { coord = atan(p.y, p.x) * 160.0; across = normalize(vec2(-p.y, p.x) + 1e-5); }
+    else if (brushDir < 2.5) { coord = p.y * 700.0; across = vec2(0.0, 1.0); }
+    else { coord = p.x * 700.0; across = vec2(1.0, 0.0); }
+    // Streaks finer than a pixel would alias into moiré; fade them and let roughness carry the look.
+    float footprint = fwidth(coord) * uPixelScale;
+    float n = (noise1(coord) - 0.5) * clamp(1.4 - footprint * 0.9, 0.0, 1.0)
+            + 0.5 * (noise1(coord * 3.7 + 11.0) - 0.5) * clamp(1.4 - footprint * 3.3, 0.0, 1.0);
+    Nb = normalize(N + uNormalMatrix * vec3(across * n * 0.22 * brushed, 0.0));
+    roughness = mix(roughness, min(1.0, roughness + 0.12), brushed);
+  }
+
+  float NdV = clamp(dot(Nb, V), 1e-4, 1.0);
+  // Resolve normal detail below a pixel into roughness instead of sparkling
+  // pinprick highlights. This uses derivatives, with no additional map reads.
+  vec3 dx = dFdx(N) * uPixelScale;
+  vec3 dy = dFdy(N) * uPixelScale;
+  float variance = min(0.15 * (dot(dx, dx) + dot(dy, dy)), 0.025);
+  roughness = sqrt(clamp(roughness * roughness + variance, 0.0004, 1.0));
+  ccRoughness = sqrt(clamp(ccRoughness * ccRoughness + variance, 0.0004, 1.0));
+
+  vec3 F0 = mix(vec3(f0d), baseColor, metalness);
+  if (irid > 0.001) {
+    vec3 film = thinFilm(NdV, filmNm);
+    F0 = mix(F0, mix(film, film * baseColor * 1.6, metalness * 0.5), irid);
+  }
+  vec2 ab = envBRDF(roughness, NdV);
+  vec3 FssEss = F0 * ab.x + ab.y;
+  float Ems = 1.0 - (ab.x + ab.y);
+  vec3 Favg = F0 + (1.0 - F0) / 21.0;
+  vec3 Fms = FssEss * Favg / (1.0 - Ems * Favg);
+  vec3 specWeight = FssEss + Fms * Ems;
+
+  float ao = 1.0 - uAo * cavity;
+  float specAo = mix(1.0, ao, 0.65);
+  vec3 R = reflect(-V, Nb);
+  vec3 irradiance = envIrr(Nb);
+  vec3 diffuse = baseColor * (1.0 - metalness) * (1.0 - specWeight) * irradiance * ao;
+  // Multiple scattering is broad, so it follows irradiance rather than the
+  // sharp reflected softbox. Reuse the diffuse lookup already in this pass.
+  vec3 color = diffuse + envSpec(R, roughness) * FssEss * specAo
+             + irradiance * Fms * Ems * ao;
+
+  // Metallic flakes: each cell reflects the environment at its own random angle.
+  if (flakes > 0.001) {
+    vec2 cuv = vUv * flakeScale;
+    vec2 cell = floor(cuv);
+    vec3 rnd = hash32(cell);
+    vec2 f = fract(cuv) - 0.5 - (rnd.xy - 0.5) * 0.4;
+    float footprint = max(fwidth(cuv.x), fwidth(cuv.y)) * uPixelScale;
+    float edge = max(0.025, footprint * 0.35);
+    float mask = (1.0 - smoothstep(0.23 - edge, 0.23 + edge, length(f))) * step(0.3, rnd.z);
+    // Unresolved flakes become the average coverage, avoiding crawling pixels.
+    float resolved = 1.0 - smoothstep(0.6, 1.8, footprint);
+    mask = mix(0.116, mask, resolved);
+    vec3 fn = normalize(Nb + uNormalMatrix * vec3((rnd.xy - 0.5) * 1.3 * resolved, 0.0));
+    vec3 fr = reflect(-V, fn);
+    vec3 flakeColor = envSpec(fr, mix(max(roughness, 0.25), 0.06, resolved)) * mix(vec3(0.85), baseColor, 0.55) * specAo;
+    color = mix(color, flakeColor, mask * clamp(flakes, 0.0, 1.0));
+  }
+
+  // Clear-coat layer (uses the unperturbed normal).
+  if (clearcoat > 0.001) {
+    float NdVc = clamp(dot(N, V), 1e-4, 1.0);
+    float Fc = 0.04 + 0.96 * pow(1.0 - NdVc, 5.0);
+    vec2 abc = envBRDF(ccRoughness, NdVc);
+    vec3 cc = envSpec(reflect(-V, N), ccRoughness) * (0.04 * abc.x + abc.y);
+    float transmission = 1.0 - clearcoat * Fc;
+    color = color * transmission * transmission + clearcoat * cc * specAo;
+  }
+
+  color += baseColor * emissive;
+
+  // Optional travelling glint across the face.
+  if (uShine > 0.0) {
+    float band = dot(vLocal.xy, normalize(vec2(1.0, 0.6))) - (uShine * 2.6 - 1.3);
+    color += exp(-band * band * 90.0) * 0.9 * specWeight;
+  }
+
+  color = toneMap(color * uExposure);
+  color = linearToSrgb(color);
+  color += (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
+  outColor = vec4(color * alpha, alpha);
+}
+`
+
+export const shadowVertex = /* glsl */ `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aUv;
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+uniform float uZ;
+uniform float uOffset;
+uniform float uSpread;
+out vec2 vUv;
+
+void main() {
+  vec2 uv = (aUv - 0.5) * uSpread + 0.5;
+  vec3 p = vec3(uv.x - 0.5, 0.5 - uv.y, uZ);
+  vec4 w = uModel * vec4(p, 1.0);
+  w.y -= uOffset;
+  vUv = uv;
+  gl_Position = uViewProj * w;
+}
+`
+
+export const shadowFragment = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSurface;
+uniform float uOpacity;
+uniform float uBlur;
+out vec4 outColor;
+
+void main() {
+  float sd = texture(uSurface, clamp(vUv, 0.0, 1.0)).a;
+  float a = smoothstep(-uBlur, uBlur * 0.5, sd);
+  a = a * a * uOpacity;
+  if (a <= 0.002) discard;
+  outColor = vec4(0.0, 0.0, 0.0, a);
+}
+`

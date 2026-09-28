@@ -1,0 +1,18 @@
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  background: #000;
+  color: #f5f5f7;
+}
+body { margin: 0; }
+main { max-width: 980px; margin: 0 auto; padding: 32px 24px 80px; }
+h1 { font-size: 44px; line-height: 1.05; letter-spacing: -0.02em; margin: 24px 0 12px; }
+header p { color: #8e8e93; font-size: 17px; margin: 0 0 8px; }
+nav { color: #8e8e93; font-size: 14px; margin-bottom: 28px; }
+nav a { color: #b6f24a; text-decoration: none; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size, 200px), 1fr)); gap: 28px 20px; }
+.card { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.card .badge { width: var(--size, 200px); height: var(--size, 200px); }
+.card .title { font-size: 15px; margin-top: 6px; }
+.card .sub { font-size: 14px; color: #8e8e93; }
+.light { background: #f2f2f7; color: #111; }

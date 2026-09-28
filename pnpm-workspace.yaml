@@ -1,0 +1,10 @@
+allowBuilds:
+  esbuild: true
+minimumReleaseAge: 1440
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+# Existing tsup/Vitest dependencies: registry digests match this lockfile.
+# These exact releases have no registry provenance metadata; upgrades are checked.
+trustPolicyExclude:
+  - chokidar@4.0.3
+  - why-is-node-running@3.2.2

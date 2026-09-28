@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>metallic-badge · Studio</title>
+    <link rel="stylesheet" href="./style.css" />
+    <style>
+      .studio { display: grid; grid-template-columns: minmax(320px, 1fr) 340px; gap: 28px; align-items: start; }
+      .stage { position: sticky; top: 16px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+      #hero { width: min(520px, 90vw); height: min(520px, 90vw); }
+      .panel { background: #111113; border: 1px solid #222226; border-radius: 14px; padding: 14px 16px; font-size: 13px; }
+      .panel h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #8e8e93; margin: 14px 0 8px; }
+      .panel h3:first-child { margin-top: 0; }
+      .row { display: grid; grid-template-columns: 110px 1fr 44px; gap: 8px; align-items: center; margin: 6px 0; }
+      .row span:last-child { color: #8e8e93; font-variant-numeric: tabular-nums; text-align: right; }
+      select, input[type='color'], textarea { width: 100%; background: #1c1c1f; color: #f5f5f7; border: 1px solid #2c2c30; border-radius: 8px; padding: 5px; }
+      textarea { height: 90px; font-family: ui-monospace, monospace; font-size: 11px; }
+      .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+      button { background: #2c2c30; color: #f5f5f7; border: 0; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+      button:hover { background: #3a3a3f; }
+      pre { background: #111113; border: 1px solid #222226; border-radius: 12px; padding: 12px; font-size: 12px; overflow: auto; max-width: 520px; width: 100%; box-sizing: border-box; }
+      @media (max-width: 820px) { .studio { grid-template-columns: 1fr; } .stage { position: static; } }
+    </style>
+  </head>
+  <body>
+    <main style="max-width: 1100px">
+      <header>
+        <h1>Studio</h1>
+        <p>Every material, relief and lighting parameter, live. Drag the badge to spin it.</p>
+        <nav><a href="./index.html">Gallery</a> · <a href="./studio.html">Studio</a> · <a href="./react.html">React</a> · <a href="./vue.html">Vue</a> · <a href="./element.html">Web Component</a></nav>
+      </header>
+      <div class="studio">
+        <div class="stage">
+          <div id="hero"></div>
+          <div class="buttons">
+            <button id="spin">Spin</button>
+            <button id="glint">Glint</button>
+            <button id="png">Download PNG</button>
+          </div>
+          <pre id="code"></pre>
+        </div>
+        <form class="panel" id="panel"></form>
+      </div>
+    </main>
+    <script type="module" src="./studio.ts"></script>
+  </body>
+</html>

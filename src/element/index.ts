@@ -1,0 +1,228 @@
+/**
+ * `<metallic-badge>` custom element. Works in plain HTML and any framework.
+ *
+ * ```html
+ * <script type="module">import 'metallic-badge/element'</script>
+ * <metallic-badge src="/award.svg" metal="gold" frame="hexagon"></metallic-badge>
+ * <metallic-badge metal="silver"><svg viewBox="0 0 24 24">…</svg></metallic-badge>
+ * ```
+ */
+
+import { MetallicBadge as Badge } from '../badge'
+import type { BadgeOptions } from '../types'
+
+export type * from '../types'
+
+type Parser = (value: string) => unknown
+
+const text: Parser = (v) => v
+const number: Parser = (v) => (v.trim() === '' ? undefined : Number(v))
+const numberOrAuto: Parser = (v) => (v === 'auto' ? 'auto' : number(v))
+const boolean: Parser = (v) => v !== 'false' && v !== '0'
+const json: Parser = (v) => {
+  try {
+    return JSON.parse(v)
+  } catch {
+    return undefined
+  }
+}
+/** Preset name or inline JSON object. */
+const nameOrJson: Parser = (v) => (v.trim().startsWith('{') ? json(v) : v)
+
+const attributes: Record<string, [keyof BadgeOptions, Parser]> = {
+  src: ['svg', text],
+  mode: ['mode', text],
+  metal: ['metal', nameOrJson],
+  enamel: ['enamel', nameOrJson],
+  base: ['base', nameOrJson],
+  accent: ['accent', nameOrJson],
+  color: ['color', text],
+  frame: ['frame', nameOrJson],
+  rim: ['rim', number],
+  outline: ['outline', numberOrAuto],
+  'fill-holes': ['fillHoles', boolean],
+  relief: ['relief', json],
+  environment: ['environment', nameOrJson],
+  'environment-rotation': ['environmentRotation', number],
+  exposure: ['exposure', number],
+  'tone-mapping': ['toneMapping', text],
+  interaction: ['interaction', text],
+  'tilt-max': ['tiltMax', number],
+  pose: ['pose', json],
+  idle: ['idle', text],
+  locked: ['locked', boolean],
+  'locked-color': ['lockedColor', text],
+  shadow: ['shadow', number],
+  quality: ['quality', numberOrAuto],
+  padding: ['padding', number],
+}
+
+export interface MetallicBadgeElement extends HTMLElement {
+  /** Options set from JavaScript; merged over attributes. */
+  options: Partial<BadgeOptions>
+  spin(turns?: number): void
+  glint(): void
+  toDataURL(type?: string, quality?: number): string
+  toBlob(type?: string, quality?: number): Promise<Blob | null>
+  readonly ready: Promise<void>
+}
+
+function createElementClass(): CustomElementConstructor {
+  return class MetallicBadgeElementImpl extends HTMLElement implements MetallicBadgeElement {
+    static get observedAttributes() {
+      return [...Object.keys(attributes), 'alt']
+    }
+
+    private badge: Badge | null = null
+    private container: HTMLDivElement
+    private extra: Partial<BadgeOptions> = {}
+    private generatedLabel: string | null = null
+    private mutations: MutationObserver
+    private readyResolve!: () => void
+    private readyReject!: (error: Error) => void
+    readonly ready: Promise<void> = new Promise((resolve, reject) => {
+      this.readyResolve = resolve
+      this.readyReject = reject
+    })
+
+    constructor() {
+      super()
+      const root = this.attachShadow({ mode: 'open' })
+      const style = document.createElement('style')
+      style.textContent =
+        ':host{display:inline-block;position:relative;width:160px;height:160px}:host([hidden]){display:none}div{width:100%;height:100%}'
+      this.container = document.createElement('div')
+      this.container.setAttribute('part', 'badge')
+      root.append(style, this.container)
+      // Inline <svg> children are the artwork; re-bake when they change.
+      this.mutations = new MutationObserver(() => this.sync())
+      this.ready.catch(() => {})
+    }
+
+    get options(): Partial<BadgeOptions> {
+      return this.extra
+    }
+
+    set options(value: Partial<BadgeOptions>) {
+      this.extra = { ...value }
+      this.sync()
+    }
+
+    connectedCallback(): void {
+      // `el.options = …` assigned before the element was upgraded is an own property
+      // shadowing the setter; re-apply it through the setter.
+      if (Object.prototype.hasOwnProperty.call(this, 'options')) {
+        const value = (this as { options?: Partial<BadgeOptions> }).options
+        delete (this as { options?: unknown }).options
+        this.extra = { ...value }
+      }
+      if (!this.hasAttribute('role')) this.setAttribute('role', 'img')
+      this.mutations.observe(this, { childList: true, subtree: true, characterData: true, attributes: true })
+      if (!this.badge) {
+        const options = this.collect()
+        if (options) this.badge = new Badge(this.container, options)
+      }
+    }
+
+    disconnectedCallback(): void {
+      this.mutations.disconnect()
+      // Defer so moving the element within the DOM doesn't rebuild it.
+      queueMicrotask(() => {
+        if (!this.isConnected && this.badge) {
+          this.badge.destroy()
+          this.badge = null
+        }
+      })
+    }
+
+    attributeChangedCallback(): void {
+      this.sync()
+    }
+
+    spin(turns?: number): void {
+      this.badge?.spin(turns)
+    }
+
+    glint(): void {
+      this.badge?.glint()
+    }
+
+    toDataURL(type?: string, quality?: number): string {
+      return this.badge?.toDataURL(type, quality) ?? ''
+    }
+
+    toBlob(type?: string, quality?: number): Promise<Blob | null> {
+      return this.badge?.toBlob(type, quality) ?? Promise.resolve(null)
+    }
+
+    private sync(): void {
+      if (!this.isConnected) return
+      const options = this.collect()
+      if (!options) {
+        this.badge?.destroy()
+        this.badge = null
+        return
+      }
+      if (this.badge) this.badge.setOptions(options)
+      else this.badge = new Badge(this.container, options)
+    }
+
+    private collect(): BadgeOptions | null {
+      const label = this.getAttribute('alt')
+      const current = this.getAttribute('aria-label')
+      if (current === null || current === this.generatedLabel) {
+        if (label !== current) {
+          if (label === null) this.removeAttribute('aria-label')
+          else this.setAttribute('aria-label', label)
+        }
+        this.generatedLabel = label
+      }
+      const out: Record<string, unknown> = {}
+      for (const [attr, [key, parse]] of Object.entries(attributes)) {
+        const value = this.getAttribute(attr)
+        if (value !== null) {
+          const parsed = parse(value)
+          if (parsed !== undefined && !(typeof parsed === 'number' && Number.isNaN(parsed))) out[key] = parsed
+        }
+      }
+      Object.assign(out, this.extra)
+      if (out.svg === undefined) {
+        const inline = this.querySelector('svg')
+        const template = this.querySelector('template')
+        // XML serialisation: outerHTML would emit HTML entities (e.g. &nbsp;) that XML can't parse.
+        if (inline) out.svg = new XMLSerializer().serializeToString(inline)
+        else if (template) out.svg = template.innerHTML.trim()
+      }
+      if (out.svg === undefined) return null
+      out.onReady = () => {
+        this.readyResolve()
+        this.dispatchEvent(new CustomEvent('ready'))
+        ;(this.extra.onReady as (() => void) | undefined)?.()
+      }
+      out.onError = (error: Error) => {
+        this.readyReject(error)
+        this.dispatchEvent(new CustomEvent('error', { detail: error }))
+        ;(this.extra.onError as ((e: Error) => void) | undefined)?.(error)
+      }
+      return out as unknown as BadgeOptions
+    }
+  }
+}
+
+/** Register the custom element (idempotent). Returns the constructor. */
+export function defineMetallicBadge(tagName = 'metallic-badge'): CustomElementConstructor | undefined {
+  if (typeof customElements === 'undefined') return undefined
+  const existing = customElements.get(tagName)
+  if (existing) return existing
+  const ctor = createElementClass()
+  customElements.define(tagName, ctor)
+  return ctor
+}
+
+defineMetallicBadge()
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'metallic-badge': MetallicBadgeElement
+  }
+}
