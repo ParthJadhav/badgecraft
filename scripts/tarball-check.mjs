@@ -20,7 +20,7 @@ try {
   assert.ok(!paths.includes('docs/product-opportunities.md'), 'internal roadmap is excluded')
   // Windows has no POSIX executable bits; npm creates a .cmd shim there.
   if (process.platform !== 'win32') assert.equal(packed.files.find((file) => file.path === 'cli/index.mjs').mode & 0o111, 0o111, 'CLI is executable')
-  assert.ok(readFileSync(join(root, 'cli/index.mjs'), 'utf8').startsWith('#!/usr/bin/env node\n'), 'CLI has a portable shebang')
+  assert.match(readFileSync(join(root, 'cli/index.mjs'), 'utf8'), /^#!\/usr\/bin\/env node\r?\n/, 'CLI has a portable shebang')
   writeFileSync(join(temp, 'package.json'), JSON.stringify({ name: 'metallic-consumer', private: true, type: 'module' }))
   run(npm, ['install', '--ignore-scripts', '--omit=peer', '--no-audit', '--no-fund', join(temp, packed.filename)])
   writeFileSync(join(temp, 'core.mjs'), `import assert from 'node:assert/strict';

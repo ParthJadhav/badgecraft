@@ -1,0 +1,2 @@
+# Keep package sources and executable shebangs identical on every platform.
+* text=auto eol=lf
