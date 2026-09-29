@@ -29,4 +29,4 @@ jobs:
       # Configure npm's trusted publisher for ParthJadhav/metallic-badge,
       # workflow publish.yml. Private source repositories do not get provenance.
       - name: Publish the tested tarball using OIDC
-        run: npm publish artifacts/release/metallic-badge-*.tgz --access public
+        run: node scripts/publish-release.mjs

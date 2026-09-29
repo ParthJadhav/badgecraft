@@ -52,9 +52,11 @@ For each later release:
    publishes the tested artifact to npm.
 
 The workflow accepts stable `x.y.z` versions only and rejects a tag/version
-mismatch. First-publication release notes should be published only after npm
-trusted publishing is configured; npm will reject a second publish of the same
-version. A draft GitHub release can hold the initial tarball without publishing.
+mismatch. The first GitHub release can be published after the bootstrap npm publish.
+The workflow checks the registry and skips publication only if the existing
+version has exactly the same SHA-512 integrity as the tested tarball; different
+contents require a version bump. A draft GitHub release can hold the initial
+tarball before account setup is complete.
 
 ## Local development and packaging
 
