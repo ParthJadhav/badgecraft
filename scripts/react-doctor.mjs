@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const result = spawnSync("npx", ["--yes", "react-doctor@latest", ".", "--yes", "--scope", "full", "--json"], {
+const result = spawnSync("npx", ["--yes", "react-doctor@latest", ".", "--yes", "--scope", "full", "--no-cache", "--json"], {
   cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024,
 });
 if (result.error || !result.stdout?.trim()) {

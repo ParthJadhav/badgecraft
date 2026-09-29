@@ -1,0 +1,137 @@
+#!/usr/bin/env node
+import { parseArgs } from 'node:util'
+import { createReadStream } from 'node:fs'
+import { readFile, writeFile, mkdir, lstat, stat } from 'node:fs/promises'
+import { resolve, parse, extname, dirname } from 'node:path'
+import { renderBadge } from './render.mjs'
+
+const help = `metallic-badge — turn an SVG into a metallic image
+
+Usage:
+  metallic-badge icon.svg [options]
+  metallic-badge icon.svg -o badge.png --metal gold --frame circle
+  cat icon.svg | metallic-badge - -o badge.webp
+
+Options:
+  -o, --output <path>         Output file (default: <input>.metallic.png); - for stdout
+  -s, --size <pixels>         Square image size, 16–2048 (default: 1024)
+  -m, --metal <preset>        Metal preset (default: gold)
+      --base <preset>         Backplate material (default: onyx)
+      --enamel <preset>       Fill material (default: enamel)
+      --frame <shape>         circle, hexagon, octagon, shield, square, diamond, star
+      --mode <mode>           auto, cloisonne, embossed
+      --environment <name>    studio, soft, sunset, night, neon
+      --background <color>    CSS color (default: transparent; JPEG: white)
+      --color <color>         SVG currentColor (default: white)
+      --format <format>       png, webp, jpeg (default: inferred from output)
+      --quality <number>      PNG/WebP/JPEG relief resolution, 64–2048 (default: auto)
+      --image-quality <0–1>   WebP/JPEG encoding quality (default: 0.92)
+      --pitch <degrees>       Pitch, -89–89 (default: -5)
+      --yaw <degrees>         Yaw, -180–180 (default: -8)
+      --roll <degrees>        Roll, -180–180 (default: 0)
+      --exposure <number>     Exposure, 0–16 (default: 1)
+      --no-shadow             Disable the drop shadow
+      --chrome-path <path>    Google Chrome executable (or METALLIC_BADGE_CHROME_PATH)
+      --no-sandbox            Disable Chrome sandbox in restricted containers only
+      --timeout <ms>          Startup/render timeout, 100–300000 (default: 60000)
+  -f, --force                 Overwrite an existing output file
+      --list-presets          List material presets
+  -h, --help                  Show this help
+  -v, --version               Show version
+
+Requires Node.js 22+ and Google Chrome. Input must be a self-contained SVG
+(maximum 10 MiB). External resources are blocked. PNG/WebP preserve transparency.
+Metallic lighting is rasterized; the output is not an editable vector SVG.
+`
+
+function number(value, name, lo, hi, integer = false) {
+  const n = value?.trim() ? Number(value) : NaN
+  if (!Number.isFinite(n) || n < lo || n > hi || (integer && !Number.isInteger(n))) {
+    throw new Error(`--${name} must be ${integer ? 'an integer' : 'a number'} from ${lo} to ${hi}.`)
+  }
+  return n
+}
+
+async function main() {
+  const strings = ['base', 'enamel', 'frame', 'mode', 'environment', 'background', 'color', 'format', 'quality', 'image-quality', 'pitch', 'yaw', 'roll', 'exposure', 'chrome-path', 'timeout']
+  const { values: args, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      ...Object.fromEntries(strings.map((key) => [key, { type: 'string' }])),
+      output: { type: 'string', short: 'o' }, size: { type: 'string', short: 's' }, metal: { type: 'string', short: 'm' },
+      force: { type: 'boolean', short: 'f' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
+      'no-shadow': { type: 'boolean' }, 'no-sandbox': { type: 'boolean' }, 'list-presets': { type: 'boolean' },
+    },
+  })
+  if (args.help) return process.stdout.write(help)
+  if (args.version) return process.stdout.write(`${JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version}\n`)
+  const { materials, framePaths, environments } = await import('../dist/index.js')
+  if (args['list-presets']) return process.stdout.write(`${Object.keys(materials).join('\n')}\n`)
+  if (positionals.length !== 1) throw new Error('Provide one SVG file, or - for stdin. Run metallic-badge --help for usage.')
+  const input = positionals[0]
+  const parsed = parse(input)
+  const output = args.output ?? (input === '-' ? 'badge.metallic.png' : resolve(parsed.dir, `${parsed.name}.metallic.png`))
+  if (input !== '-' && output !== '-' && resolve(input) === resolve(output)) throw new Error('The output path must differ from the input SVG.')
+  const extension = extname(output).slice(1).toLowerCase()
+  const format = args.format ?? (output === '-' || !extension ? 'png' : extension === 'jpg' ? 'jpeg' : extension)
+  if (!['png', 'webp', 'jpeg'].includes(format)) throw new Error('Use a .png, .webp, or .jpg output path, or --format png|webp|jpeg.')
+  if (args.format && extension && output !== '-' && extension !== format && !(extension === 'jpg' && format === 'jpeg')) {
+    throw new Error('The output extension must match --format.')
+  }
+  const options = { format }
+  for (const key of ['metal', 'base', 'enamel', 'frame', 'mode', 'environment']) {
+    if (args[key] === undefined) continue
+    const presets = key === 'frame' ? Object.keys(framePaths) : key === 'mode' ? ['auto', 'cloisonne', 'embossed'] : key === 'environment' ? Object.keys(environments) : Object.keys(materials)
+    if (!presets.includes(args[key])) throw new Error(`Unknown ${key} '${args[key]}'. Choose: ${presets.join(', ')}.`)
+    options[key] = args[key]
+  }
+  for (const [flag, key, lo, hi, integer] of [
+    ['size', 'size', 16, 2048, true], ['quality', 'quality', 64, 2048, true],
+    ['image-quality', 'imageQuality', 0, 1, false], ['exposure', 'exposure', 0, 16, false],
+    ['timeout', 'timeout', 100, 300000, true],
+  ]) if (args[flag] !== undefined) options[key] = number(args[flag], flag, lo, hi, integer)
+  for (const key of ['pitch', 'yaw', 'roll']) if (args[key] !== undefined) {
+    options.pose ??= {}
+    options.pose[key] = number(args[key], key, key === 'pitch' ? -89 : -180, key === 'pitch' ? 89 : 180)
+  }
+  for (const key of ['background', 'color']) if (args[key] !== undefined) options[key] = args[key]
+  if (args['chrome-path']) options.executablePath = args['chrome-path']
+  if (args['no-shadow']) options.shadow = 0
+  if (args['no-sandbox']) options.sandbox = false
+  if (output === '-' && process.stdout.isTTY) throw new Error('Refusing to write an image to your terminal. Redirect stdout to a file or pipe.')
+  if (input === '-' && process.stdin.isTTY) throw new Error('Pipe SVG markup into stdin, or provide a file path.')
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of input === '-' ? process.stdin : createReadStream(input)) {
+    bytes += chunk.length
+    if (bytes > 10 * 1024 * 1024) throw new Error('SVG exceeds the 10 MiB input limit.')
+    chunks.push(chunk)
+  }
+  const svg = Buffer.concat(chunks).toString('utf8')
+  // Exclusive creation prevents accidental overwrite, including concurrent conversions.
+  // Render before opening the output so failures never leave empty files.
+  if (output !== '-') {
+    try {
+      const target = await lstat(output)
+      if (!args.force) throw new Error(`Output already exists: ${output}. Use --force to overwrite.`)
+      if (!target.isFile()) throw new Error('The output must be a regular file, not a symlink or directory.')
+      if (input !== '-') {
+        const source = await stat(input)
+        if (source.dev === target.dev && source.ino === target.ino) throw new Error('The output must not refer to the input SVG.')
+      }
+    } catch (error) { if (error.code !== 'ENOENT') throw error }
+  }
+  const image = await renderBadge(svg, options)
+  if (output === '-') {
+    await new Promise((resolve, reject) => process.stdout.write(image, (error) => error ? reject(error) : resolve()))
+  } else {
+    await mkdir(dirname(resolve(output)), { recursive: true })
+    await writeFile(output, image, { flag: args.force ? 'w' : 'wx' })
+    process.stderr.write(`Created ${output} (${options.size ?? 1024} × ${options.size ?? 1024}, ${format.toUpperCase()})\n`)
+  }
+}
+
+main().catch((error) => {
+  process.stderr.write(`metallic-badge: ${error.message}\n`)
+  process.exitCode = 1
+})

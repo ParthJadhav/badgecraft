@@ -24,6 +24,7 @@ for (const sample of list) {
   card.className = 'card'
   const host = document.createElement('div')
   host.className = 'badge'
+  host.setAttribute('aria-label', sample.title)
   host.style.width = host.style.height = `${size}px`
   const title = document.createElement('div')
   title.className = 'title'
@@ -31,7 +32,12 @@ for (const sample of list) {
   const sub = document.createElement('div')
   sub.className = 'sub'
   sub.textContent = sample.sub
-  card.append(host, title, sub)
+  const edit = document.createElement('a')
+  edit.className = 'edit-badge'
+  edit.href = `./studio.html?sample=${encodeURIComponent(sample.id)}`
+  edit.textContent = 'Open in Studio ↗'
+  edit.setAttribute('aria-label', `Open ${sample.title} in Studio`)
+  card.append(host, title, sub, edit)
   grid.appendChild(card)
 
   const overrides = params.get('opts') ? JSON.parse(params.get('opts')!) : {}

@@ -4,7 +4,7 @@ Turn **any SVG** into a physically based, interactive **metal and enamel badge**
 
 Works with **React**, **Vue**, as a **Web Component** (Svelte, Angular, Solid, Astro, plain HTML), or from vanilla JS.
 
-![Gallery](docs/gallery.jpg)
+![Gallery](https://cdn.jsdelivr.net/npm/metallic-badge@0.1.0/docs/gallery.jpg)
 
 ```tsx
 import { MetallicBadge } from 'metallic-badge/react'
@@ -15,7 +15,7 @@ import { MetallicBadge } from 'metallic-badge/react'
 - **Any SVG in:** paths, text, gradients, `<use>`/`<symbol>`, `<style>` classes, clip paths, masks, `currentColor`, embedded images. The browser's own SVG renderer is used, so what you see in the SVG is what gets sculpted.
 - **Real materials:** GGX microfacet specular with multi-scattering, split-sum image-based lighting, clear-coat, thin-film iridescence, sparkle flakes and brushed metal. 23 presets (gold, rose-gold, silver, chrome, copper, candy, glitter, pearl, holographic…) or fully custom.
 - **Real 3D:** the relief is displaced geometry with a rounded edge and a back plate. Tilt it on hover, drag-spin it with inertia, or call `spin()`.
-- **Fast:** about 27 KB gzipped with no dependencies. One shared WebGL2 context for any number of badges, and baking runs in a Web Worker. 57 badges render in about 0.3 s on an Apple M-series laptop.
+- **Fast:** about 27 KB gzipped with no browser runtime dependencies. The Node CLI uses `playwright-core`. One shared WebGL2 context for any number of badges, and baking runs in a Web Worker. 57 badges render in about 0.3 s on an Apple M-series laptop.
 - **Safe everywhere:** SSR-safe imports, a sized placeholder on the server, a flat SVG fallback without WebGL2, `prefers-reduced-motion` respected, and badges exposed as `role="img"`.
 
 ## Install
@@ -25,7 +25,22 @@ npm install metallic-badge
 # or: pnpm add metallic-badge / yarn add metallic-badge / bun add metallic-badge
 ```
 
-React (≥17) and Vue (≥3.3) are optional peer dependencies. Only install the one you use.
+Node.js 22+ is required for installation and the CLI. React (≥17) and Vue (≥3.3) are optional peer dependencies. Only install the one you use. Google Chrome is needed only for CLI/Node image exports.
+
+## CLI: SVG to metallic image
+
+```sh
+npx metallic-badge icon.svg --output badge.png --metal gold
+npx metallic-badge icon.svg --output silver.webp --metal silver --frame circle
+```
+
+The CLI uses installed **Google Chrome** to render the same metallic effect as
+the library. Export transparent PNG/WebP or JPEG, up to 2048 × 2048, with material,
+lighting, frame, background, and pose controls. It works with local files or piped
+SVG markup, without uploading artwork. Use `--help` for all flags.
+
+For scripted exports, import `renderBadge` from `metallic-badge/node`.
+See the [CLI and Node API guide](https://unpkg.com/metallic-badge@0.1.0/docs/cli.md) for setup, examples, and limitations.
 
 ## Usage
 
@@ -273,38 +288,65 @@ How it works:
 
 ## Development
 
-The playground includes a **Studio** page for tuning every material, relief and lighting parameter live. It prints the matching component code:
+The playground includes a **Studio** for importing artwork, tuning materials,
+relief and lighting, and taking the result into your app:
 
-![Studio](docs/studio.jpg)
+- Open any gallery example in Studio with its full material and frame recipe.
+- Import or drop an SVG file (up to 1 MB), or paste SVG markup. Invalid edits
+  show an error and keep the previous preview and saved draft.
+- Material sliders show actual preset values. Reset an individual override,
+  select a new preset, or reset the whole draft.
+- Copy complete React/TSX, Vue, Web Component or vanilla JS code. The snippet
+  includes your SVG, so it works without the playground's sample files.
+- Download a transparent PNG at 512, 1024 or 2048 pixels. Exports use the
+  configured resting pose, independent of preview motion and display density.
+- Valid SVG drafts save locally in your browser. Studio still works when local
+  storage is unavailable. Selecting a starting point loads its complete recipe.
+
+![Studio](https://cdn.jsdelivr.net/npm/metallic-badge@0.1.0/docs/studio.jpg)
 
 ```sh
 pnpm install
 pnpm dev             # playground at http://localhost:5199 (gallery, studio, React, Vue, Web Component)
 pnpm test            # unit tests (distance transforms, bake)
 pnpm test:browser    # end-to-end checks in installed Google Chrome
+pnpm test:studio     # import, drafts, code, clipboard, export and mobile workflows
 pnpm test:bugbash    # adversarial API, loading, lifecycle and fallback regressions
 pnpm test:package    # build + ESM/CJS imports and React/Vue SSR checks
+pnpm test:cli        # real Chrome CLI and Node API export regressions
+pnpm test:tarball    # install/test the actual npm tarball in a clean project
 pnpm test:quality artifacts/reference # capture 108 reference images before a render edit
 pnpm test:quality artifacts/current artifacts/reference # compare after the edit
 pnpm benchmark       # five Chrome runs: timing, triangles, long tasks, idle/context checks
 pnpm perf:profile artifacts/profile # phase timings, GPU queries, CPU profiles, frame pacing
 pnpm typecheck
 pnpm doctor          # full React Doctor scan; complete 100/100 required
-pnpm verify          # types, unit tests, package build/SSR checks, Doctor 100
-pnpm build           # ESM + CJS + .d.ts into dist/
+pnpm verify          # types, unit tests, package build/SSR, CLI checks, Doctor 100
+pnpm build           # ESM + CJS + .d.ts + CLI renderer into dist/
+pnpm exec vite build playground # build the gallery and Studio into playground-dist/
 ```
 
-See [profiling and paired A/B comparisons](docs/performance.md) for baseline
+See [profiling and paired A/B comparisons](https://unpkg.com/metallic-badge@0.1.0/docs/performance.md) for baseline
 snapshots, measurement boundaries, raw evidence, and quality checks.
+
+Maintainers: see [release setup and publishing](https://github.com/ParthJadhav/metallic-badge/blob/main/docs/releasing.md).
 
 ## License
 
 MIT
 
-React Doctor runs `npx react-doctor@latest` and requires network access. Missing or
+React Doctor runs `npx react-doctor@latest` without scan caches and requires network access. Missing or
 incomplete scans fail verification. The JSON report is saved in
 `node_modules/.cache/react-doctor/report.json`. Reviewed inline exceptions cover
 dedicated-worker messages and existing object-URL cleanup lifecycles.
+`doctor.config.json` excludes the generated `playground-dist/` bundle; all
+authored source remains in the full scan.
+
+Run browser suites sequentially, after build commands have finished: rebuilding
+the worker while Vite is serving tests triggers a page reload. Screenshots from
+`pnpm test:studio` are saved in `artifacts/studio-check/`. See the
+[maintainer product review](https://github.com/ParthJadhav/metallic-badge/blob/main/docs/product-opportunities.md) for the
+remaining opportunities and the reasons behind this Studio pass.
 
 The pnpm policy delays new releases for 24 hours, rejects trust downgrades, and
 blocks exotic transitive dependencies. Two exact, integrity-pinned tsup/Vitest

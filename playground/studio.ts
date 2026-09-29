@@ -1,181 +1,276 @@
-import { environments, materials, MetallicBadge, type BadgeOptions, type MaterialPreset } from 'metallic-badge'
+import { MetallicBadge, type BadgeOptions } from 'metallic-badge'
 import { samples } from './samples'
+import { currentOptions, defaultState, fields, generateCode, MAX_SVG_BYTES, presetValue, restoreState, STORAGE_KEY, type CodeFormat } from './studio-model'
 
-type Field =
-  | { kind: 'select'; key: string; label: string; options: string[]; value: string }
-  | { kind: 'range'; key: string; label: string; min: number; max: number; step: number; value: number; preset?: true }
-  | { kind: 'color'; key: string; label: string; value: string }
-  | { kind: 'check'; key: string; label: string; value: boolean }
-  | { kind: 'text'; key: string; label: string; value: string }
-  | { kind: 'heading'; label: string }
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+const panel = $<HTMLFormElement>('panel')
+const error = $('artwork-error')
+const saveStatus = $('save-status')
+const actionStatus = $('action-status')
+const code = $('code')
+const copy = $<HTMLButtonElement>('copy')
+const png = $<HTMLButtonElement>('png')
+const format = $<HTMLSelectElement>('code-format')
+let state = defaultState()
+const requestedSample = new URLSearchParams(location.search).get('sample')
+if (requestedSample && samples.some((sample) => sample.id === requestedSample)) {
+  state = defaultState(requestedSample)
+  history.replaceState(null, '', location.pathname)
+} else {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    if (saved) { state = restoreState(JSON.parse(saved)); saveStatus.textContent = 'Draft restored' }
+  } catch { saveStatus.textContent = 'Draft storage unavailable' }
+}
 
-const presetNames = Object.keys(materials) as MaterialPreset[]
-const fields: Field[] = [
-  { kind: 'heading', label: 'Artwork' },
-  { kind: 'select', key: 'sample', label: 'Sample', options: [...samples.map((s) => s.id), 'custom'], value: 'rainbow' },
-  { kind: 'text', key: 'custom', label: 'Paste SVG', value: '' },
-  { kind: 'select', key: 'mode', label: 'Mode', options: ['auto', 'cloisonne', 'embossed'], value: 'auto' },
-  { kind: 'select', key: 'frame', label: 'Frame', options: ['none', 'circle', 'hexagon', 'octagon', 'shield', 'square', 'diamond', 'star'], value: 'none' },
-  { kind: 'heading', label: 'Metal' },
-  { kind: 'select', key: 'metal', label: 'Preset', options: presetNames, value: 'gold' },
-  { kind: 'range', key: 'metalRoughness', preset: true, label: 'Roughness', min: 0, max: 1, step: 0.01, value: 0 },
-  { kind: 'range', key: 'metalBrushed', preset: true, label: 'Brushed', min: 0, max: 1, step: 0.01, value: 0 },
-  { kind: 'range', key: 'metalIridescence', preset: true, label: 'Iridescence', min: 0, max: 1, step: 0.01, value: 0 },
-  { kind: 'heading', label: 'Enamel' },
-  { kind: 'select', key: 'enamel', label: 'Preset', options: presetNames, value: 'enamel' },
-  { kind: 'range', key: 'enamelRoughness', preset: true, label: 'Roughness', min: 0, max: 1, step: 0.01, value: 0 },
-  { kind: 'range', key: 'enamelClearcoat', preset: true, label: 'Clearcoat', min: 0, max: 1, step: 0.01, value: 0 },
-  { kind: 'range', key: 'enamelMetalness', preset: true, label: 'Metalness', min: 0, max: 1, step: 0.01, value: 0 },
-  { kind: 'range', key: 'enamelFlakes', preset: true, label: 'Flakes', min: 0, max: 1, step: 0.01, value: 0 },
-  { kind: 'heading', label: 'Backplate & accent' },
-  { kind: 'select', key: 'base', label: 'Base', options: presetNames, value: 'onyx' },
-  { kind: 'color', key: 'baseColor', label: 'Base colour', value: '#2b2825' },
-  { kind: 'select', key: 'accent', label: 'Accent', options: presetNames, value: 'silver' },
-  { kind: 'heading', label: 'Relief' },
-  { kind: 'range', key: 'depth', label: 'Depth', min: 0.01, max: 0.12, step: 0.005, value: 0.05 },
-  { kind: 'range', key: 'rim', label: 'Rim', min: 0, max: 0.08, step: 0.002, value: 0.03 },
-  { kind: 'range', key: 'floor', label: 'Floor', min: 0, max: 0.8, step: 0.02, value: 0.3 },
-  { kind: 'range', key: 'enamelDome', label: 'Enamel dome', min: -0.3, max: 0.4, step: 0.01, value: 0.12 },
-  { kind: 'range', key: 'thickness', label: 'Thickness', min: 0, max: 0.08, step: 0.002, value: 0.03 },
-  { kind: 'select', key: 'profile', label: 'Wire profile', options: ['round', 'soft', 'chamfer'], value: 'round' },
-  { kind: 'range', key: 'ao', label: 'Occlusion', min: 0, max: 1, step: 0.01, value: 0.45 },
-  { kind: 'heading', label: 'Lighting' },
-  { kind: 'select', key: 'environment', label: 'Environment', options: Object.keys(environments), value: 'studio' },
-  { kind: 'range', key: 'environmentRotation', label: 'Rotation', min: -180, max: 180, step: 1, value: 0 },
-  { kind: 'range', key: 'exposure', label: 'Exposure', min: 0.2, max: 3, step: 0.01, value: 1 },
-  { kind: 'select', key: 'toneMapping', label: 'Tone mapping', options: ['neutral', 'aces', 'agx', 'none'], value: 'neutral' },
-  { kind: 'range', key: 'shadow', label: 'Shadow', min: 0, max: 1, step: 0.01, value: 0.35 },
-  { kind: 'heading', label: 'Motion' },
-  { kind: 'select', key: 'interaction', label: 'Interaction', options: ['drag', 'tilt', 'none'], value: 'drag' },
-  { kind: 'select', key: 'idle', label: 'Idle', options: ['none', 'float', 'shine'], value: 'none' },
-  { kind: 'range', key: 'poseYaw', label: 'Pose yaw', min: -45, max: 45, step: 1, value: -8 },
-  { kind: 'range', key: 'posePitch', label: 'Pose pitch', min: -45, max: 45, step: 1, value: -5 },
-  { kind: 'check', key: 'locked', label: 'Locked', value: false },
-]
-
-const state: Record<string, string | number | boolean> = {}
-const panel = document.getElementById('panel') as HTMLFormElement
-for (const f of fields) {
-  if (f.kind === 'heading') {
-    const h = document.createElement('h3')
-    h.textContent = f.label
-    panel.appendChild(h)
+type Control = { input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; output: HTMLOutputElement; reset?: HTMLButtonElement }
+const controls = new Map<string, Control>()
+let group: HTMLFieldSetElement
+let groupName = ''
+for (const field of fields) {
+  if (field.kind === 'heading') {
+    group = document.createElement('fieldset')
+    const legend = document.createElement('legend')
+    legend.textContent = field.label
+    groupName = field.label
+    group.append(legend)
+    panel.append(group)
     continue
   }
-  state[f.key] = f.value
-  const row = document.createElement('label')
-  row.className = 'row'
-  const name = document.createElement('span')
-  name.textContent = f.label
-  const out = document.createElement('span')
+  const row = document.createElement('div')
+  row.className = `row${field.kind === 'text' ? ' text-row' : ''}`
+  const label = document.createElement('label')
+  label.htmlFor = `field-${field.key}`
+  label.textContent = field.label
+  const output = document.createElement('output')
+  output.htmlFor = label.htmlFor
   let input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-  if (f.kind === 'select') {
+  if (field.kind === 'select') {
     input = document.createElement('select')
-    for (const o of f.options) input.append(new Option(o, o, o === f.value, o === f.value))
-  } else if (f.kind === 'text') {
+    for (const option of field.options) input.append(new Option(field.key === 'sample' ? samples.find((sample) => sample.id === option)?.title ?? 'Your SVG' : option, option))
+  } else if (field.kind === 'text') {
     input = document.createElement('textarea')
-    input.placeholder = '<svg …>'
-    row.style.gridTemplateColumns = '110px 1fr'
+    input.placeholder = 'Paste <svg>…</svg> here'
+    input.spellcheck = false
+    input.setAttribute('aria-describedby', 'artwork-error')
   } else {
     input = document.createElement('input')
-    input.type = f.kind === 'range' ? 'range' : f.kind === 'color' ? 'color' : 'checkbox'
-    if (f.kind === 'range') {
-      Object.assign(input, { min: f.min, max: f.max, step: f.step, value: String(f.preset ? f.min : f.value) })
-      out.textContent = f.preset ? 'preset' : String(f.value)
-      if (f.preset) state[f.key] = NaN
-    } else if (f.kind === 'color') input.value = f.value
-    else (input as HTMLInputElement).checked = f.value
+    input.type = field.kind === 'check' ? 'checkbox' : field.kind
+    if (field.kind === 'range') Object.assign(input, { min: field.min, max: field.max, step: field.step })
   }
-  input.name = f.key
+  input.id = label.htmlFor
+  input.name = field.key
+  // Material groups reuse labels such as "Preset" and "Roughness".
+  if (['Metal', 'Enamel'].includes(groupName)) input.setAttribute('aria-label', `${groupName} ${field.label.toLowerCase()}`)
+  const entry: Control = { input, output }
+  row.append(label, input)
+  if (field.kind === 'range' || field.kind === 'color') row.append(output)
+  if ('preset' in field && field.preset) {
+    const reset = document.createElement('button')
+    reset.type = 'button'
+    reset.className = 'field-reset'
+    reset.textContent = '↶'
+    reset.title = `Restore ${groupName.toLowerCase()} ${field.label.toLowerCase()} to preset`
+    reset.setAttribute('aria-label', reset.title)
+    reset.addEventListener('click', () => { state[field.key] = null; syncControls(); queueApply() })
+    entry.reset = reset
+    row.append(reset)
+  }
+  controls.set(field.key, entry)
   input.addEventListener('input', () => {
-    state[f.key] =
-      f.kind === 'range' ? Number(input.value) : f.kind === 'check' ? (input as HTMLInputElement).checked : input.value
-    if (f.kind === 'range') out.textContent = String(input.value)
-    if (f.key === 'custom' && input.value.trim()) {
-      state.sample = 'custom'
-      ;(panel.elements.namedItem('sample') as HTMLSelectElement).value = 'custom'
+    if (field.key === 'sample' && input.value !== 'custom') {
+      state = defaultState(input.value)
+    } else {
+      state[field.key] = field.kind === 'range' ? Number(input.value) : field.kind === 'check' ? (input as HTMLInputElement).checked : input.value
+      if (field.key === 'custom') state.sample = 'custom'
+      if (['metal', 'enamel', 'base'].includes(field.key)) {
+        for (const candidate of fields) if ('preset' in candidate && candidate.preset && candidate.key.startsWith(field.key)) state[candidate.key] = null
+      }
     }
-    apply()
+    syncControls()
+    queueApply(field.kind === 'text' || field.kind === 'range' ? 120 : 0)
   })
-  row.append(name, input)
-  if (f.kind !== 'text') row.append(out)
-  panel.appendChild(row)
+  group!.append(row)
+}
+panel.addEventListener('submit', (event) => event.preventDefault())
+
+function syncControls() {
+  for (const field of fields) {
+    if (field.kind === 'heading') continue
+    const { input, output, reset } = controls.get(field.key)!
+    const value = state[field.key] ?? presetValue(state, field.key)
+    if (field.kind === 'check') (input as HTMLInputElement).checked = Boolean(value)
+    else input.value = String(value)
+    if (field.kind === 'range') output.value = String(Math.round(Number(value) * 1000) / 1000)
+    if (reset) { reset.disabled = state[field.key] === null; output.title = reset.disabled ? 'From material preset' : 'Custom value' }
+    if (field.key === 'innerRing') input.disabled = state.frame === 'none'
+  }
+  $('preview-hint').textContent = state.locked ? 'Locked award · unlock in Motion settings' : state.interaction === 'drag' ? 'Drag to rotate · drop an SVG to begin' : state.interaction === 'tilt' ? 'Hover to tilt · drop an SVG to begin' : 'Drop an SVG to begin'
 }
 
-const set = (v: number | string | boolean) => (typeof v === 'number' && Number.isNaN(v) ? undefined : v)
+let hero: MetallicBadge | null = null
+let revision = 0
+let timer: ReturnType<typeof setTimeout> | undefined
+let validOptions: BadgeOptions | null = null
+let validSource = ''
+let exporting = false
+let appliedRevision = -1
+const sources = new Map<string, Promise<string>>()
 
-function currentOptions(): BadgeOptions {
-  const sample = samples.find((s) => s.id === state.sample)
-  const svg = state.sample === 'custom' && String(state.custom).trim() ? String(state.custom) : sample?.options.svg ?? '/svgs/rainbow.svg'
-  return {
-    svg,
-    mode: state.mode as BadgeOptions['mode'],
-    frame: state.frame === 'none' ? null : (state.frame as BadgeOptions['frame']),
-    metal: {
-      preset: state.metal as MaterialPreset,
-      roughness: set(state.metalRoughness) as number | undefined,
-      brushed: set(state.metalBrushed) as number | undefined,
-      iridescence: set(state.metalIridescence) as number | undefined,
-    },
-    enamel: {
-      preset: state.enamel as MaterialPreset,
-      roughness: set(state.enamelRoughness) as number | undefined,
-      clearcoat: set(state.enamelClearcoat) as number | undefined,
-      metalness: set(state.enamelMetalness) as number | undefined,
-      flakes: set(state.enamelFlakes) as number | undefined,
-    },
-    base: { preset: state.base as MaterialPreset, color: state.baseColor as string },
-    accent: state.accent as MaterialPreset,
-    rim: state.rim as number,
-    relief: {
-      depth: state.depth as number,
-      floor: state.floor as number,
-      enamelDome: state.enamelDome as number,
-      thickness: state.thickness as number,
-      profile: state.profile as 'round',
-      ao: state.ao as number,
-    },
-    environment: state.environment as BadgeOptions['environment'],
-    environmentRotation: state.environmentRotation as number,
-    exposure: state.exposure as number,
-    toneMapping: state.toneMapping as BadgeOptions['toneMapping'],
-    shadow: state.shadow as number,
-    interaction: state.interaction as BadgeOptions['interaction'],
-    idle: state.idle as BadgeOptions['idle'],
-    pose: { yaw: state.poseYaw as number, pitch: state.posePitch as number },
-    locked: state.locked as boolean,
+function showError(message: string) {
+  error.hidden = false
+  error.textContent = message
+  controls.get('custom')!.input.setAttribute('aria-invalid', 'true')
+  copy.disabled = true
+  png.disabled = true
+  saveStatus.textContent = 'Draft not saved'
+}
+
+function queueApply(delay = 0) {
+  importRevision++
+  revision++
+  clearTimeout(timer)
+  copy.disabled = true
+  png.disabled = true
+  timer = setTimeout(() => { void apply(revision) }, delay)
+}
+
+async function apply(token: number) {
+  const options = currentOptions(state)
+  try {
+    let source = String(options.svg).trim()
+    if (state.sample !== 'custom') {
+      let pending = sources.get(source)
+      if (!pending) {
+        pending = fetch(source).then((response) => { if (!response.ok) throw new Error('Could not load this sample. Try another sample or import an SVG.'); return response.text() })
+        sources.set(source, pending)
+        pending.catch(() => sources.delete(source))
+      }
+      source = await pending
+    }
+    if (token !== revision) return
+    if (!source) throw new Error('Paste SVG markup or import an .svg file to see your badge.')
+    if (new Blob([source]).size > MAX_SVG_BYTES) throw new Error('Choose an SVG smaller than 1 MB.')
+    const parsed = new DOMParser().parseFromString(source, 'image/svg+xml')
+    if (parsed.querySelector('parsererror') || parsed.documentElement.localName !== 'svg') throw new Error('This SVG could not be read. Check that it has a complete <svg>…</svg> element. Your last preview is still here.')
+    error.hidden = true
+    controls.get('custom')!.input.removeAttribute('aria-invalid')
+    const callbacks = { onError: (reason: Error) => { if (token === revision) showError(`Could not render this artwork: ${reason.message}`) } }
+    const renderOptions = { ...options, svg: source, ...callbacks }
+    if (hero) hero.setOptions(renderOptions)
+    else {
+      hero = new MetallicBadge($('hero'), renderOptions)
+      hero.ready.then(() => { (window as unknown as { __ready: boolean }).__ready = true }).catch(() => {})
+    }
+    validOptions = options
+    validSource = source
+    appliedRevision = token
+    updateCode()
+    copy.disabled = false
+    png.disabled = exporting
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); saveStatus.textContent = 'Saved on this device' }
+    catch { saveStatus.textContent = 'Draft storage unavailable' }
+  } catch (reason) {
+    if (token === revision) showError(reason instanceof Error ? reason.message : String(reason))
   }
 }
 
-const strip = (v: unknown): unknown => {
-  if (Array.isArray(v) || v === null || typeof v !== 'object') return v
-  const o = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, strip(x)]))
-  return Object.keys(o).length === 1 && 'preset' in o ? o.preset : o
+function updateCode() {
+  if (validOptions) code.textContent = generateCode(validOptions, validSource, format.value as CodeFormat)
 }
-
-const hero = new MetallicBadge(document.getElementById('hero')!, { ...currentOptions(), onError: (e) => console.error(e) })
-const code = document.getElementById('code')!
-
-function apply() {
-  const options = currentOptions()
-  hero.setOptions({ ...options, onError: (e) => console.error(e) })
-  const shown = strip({ ...options, svg: typeof options.svg === 'string' && options.svg.startsWith('<') ? '<svg …>' : options.svg }) as Record<string, unknown>
-  const props = Object.entries(shown)
-    .map(([k, v]) => (typeof v === 'string' ? `  ${k}="${v}"` : `  ${k}={${JSON.stringify(v)}}`))
-    .join('\n')
-  code.textContent = `<MetallicBadge\n${props}\n/>`
-}
-
-apply()
-hero.ready.then(() => ((window as unknown as { __ready: boolean }).__ready = true))
-document.getElementById('spin')!.addEventListener('click', () => hero.spin())
-document.getElementById('glint')!.addEventListener('click', () => hero.glint())
-document.getElementById('png')!.addEventListener('click', async () => {
-  const blob = await hero.toBlob()
-  if (!blob) return
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = 'badge.png'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+format.addEventListener('change', updateCode)
+$('reset').addEventListener('click', () => {
+  state = defaultState()
+  // Remove the sample link so a reload restores this new draft.
+  history.replaceState(null, '', location.pathname)
+  syncControls()
+  queueApply()
+  actionStatus.textContent = 'Reset to the original gold badge.'
 })
+$('spin').addEventListener('click', () => hero?.spin())
+$('glint').addEventListener('click', () => hero?.glint())
+$('background').addEventListener('click', () => {
+  const light = $('drop-zone').classList.toggle('is-light')
+  $('background').setAttribute('aria-pressed', String(light))
+  $('background').textContent = light ? 'Dark background' : 'Light background'
+})
+copy.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(code.textContent ?? '')
+    actionStatus.textContent = 'Code copied. Includes your SVG and current settings.'
+  } catch {
+    const selection = window.getSelection()
+    const range = document.createRange()
+    range.selectNodeContents(code)
+    selection?.removeAllRanges(); selection?.addRange(range)
+    code.focus()
+    actionStatus.textContent = 'Clipboard unavailable. Code selected; press ⌘C or Ctrl+C to copy.'
+  }
+})
+
+let importRevision = 0
+const fileInput = $<HTMLInputElement>('svg-file')
+$('upload').addEventListener('click', () => fileInput.click())
+async function importFile(file?: File) {
+  if (!file) return
+  const token = ++importRevision
+  revision++
+  clearTimeout(timer)
+  if (!file.name.toLowerCase().endsWith('.svg')) { showError('Choose an .svg file. Export your artwork as SVG from your design tool first.'); return }
+  if (file.size > MAX_SVG_BYTES) { showError('Choose an SVG smaller than 1 MB.'); return }
+  try {
+    const source = await file.text()
+    if (token !== importRevision) return
+    state.custom = source
+    state.sample = 'custom'
+    syncControls()
+    queueApply()
+  } catch { if (token === importRevision) showError('Could not read this file. Try importing it again.') }
+}
+fileInput.addEventListener('change', () => { void importFile(fileInput.files?.[0]); fileInput.value = '' })
+const dropZone = $('drop-zone')
+dropZone.addEventListener('dragover', (event) => { event.preventDefault(); dropZone.classList.add('is-dragging') })
+dropZone.addEventListener('dragleave', (event) => { if (!dropZone.contains(event.relatedTarget as Node | null)) dropZone.classList.remove('is-dragging') })
+dropZone.addEventListener('drop', (event) => { event.preventDefault(); dropZone.classList.remove('is-dragging'); void importFile(event.dataTransfer?.files[0]) })
+
+png.addEventListener('click', async () => {
+  if (!validOptions || exporting) return
+  exporting = true
+  png.disabled = true
+  const size = Number($<HTMLSelectElement>('export-size').value)
+  const host = document.createElement('div')
+  // An independent render gives an exact size and the configured resting pose,
+  // even if the live preview is spinning or a new bake is still pending.
+  host.style.cssText = `position:fixed;left:-10000px;top:0;width:${size}px;height:${size}px;pointer-events:none`
+  host.setAttribute('aria-hidden', 'true')
+  document.body.append(host)
+  let badge: MetallicBadge | undefined
+  actionStatus.textContent = `Rendering ${size} × ${size} PNG…`
+  try {
+    badge = new MetallicBadge(host, { ...validOptions, svg: validSource, interaction: 'none', idle: 'none' })
+    await badge.ready
+    // The library's backing canvas follows display DPR. Resample to an exact
+    // output size so a 1024px export stays 1024px on Retina displays too.
+    const output = document.createElement('canvas')
+    output.width = output.height = size
+    const context = output.getContext('2d')
+    if (!context) throw new Error('A 2D canvas is unavailable.')
+    context.drawImage(badge.canvas, 0, 0, size, size)
+    const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('The browser could not create an image.')
+    const url = URL.createObjectURL(blob)
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `metallic-badge-${size}.png`
+      link.click()
+    } finally { setTimeout(() => URL.revokeObjectURL(url), 1000) }
+    actionStatus.textContent = `${size} × ${size} PNG downloaded with a transparent background.`
+  } catch (reason) { actionStatus.textContent = `Export failed. ${reason instanceof Error ? reason.message : String(reason)}` }
+  finally { badge?.destroy(); host.remove(); exporting = false; png.disabled = !error.hidden || appliedRevision !== revision }
+})
+
+// Keep the controls near the preview on small screens; code remains one tap away.
+if (matchMedia('(max-width: 880px)').matches) $<HTMLDetailsElement>('code').closest('details')!.open = false
+syncControls()
+queueApply()

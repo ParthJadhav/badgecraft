@@ -1,7 +1,7 @@
 {
   "name": "metallic-badge",
   "version": "0.1.0",
-  "description": "Turn any SVG into a physically-based, interactive metallic enamel badge (WebGL2). Works with React, Vue, Web Components and vanilla JS.",
+  "description": "Turn SVG artwork into interactive metallic badges for React, Vue, Web Components and vanilla JS, or render PNG/WebP/JPEG images with the CLI.",
   "keywords": [
     "badge",
     "svg",
@@ -13,7 +13,11 @@
     "award",
     "react",
     "vue",
-    "web-component"
+    "web-component",
+    "cli",
+    "png",
+    "webp",
+    "svg-to-png"
   ],
   "license": "MIT",
   "type": "module",
@@ -65,29 +69,42 @@
         "default": "./dist/element.cjs"
       }
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./node": {
+      "types": "./cli/render.d.ts",
+      "import": "./cli/render.mjs"
+    }
   },
   "files": [
     "dist",
+    "cli",
     "docs/*.jpg",
+    "docs/cli.md",
+    "docs/performance.md",
+    "docs/render-quality.md",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build:worker": "node scripts/build-worker.mjs",
-    "build": "pnpm build:worker && tsup",
-    "dev": "pnpm build:worker && vite playground",
+    "build": "npm run build:worker && tsup && node scripts/build-cli-browser.mjs",
+    "dev": "npm run build:worker && vite playground",
     "typecheck": "tsc --noEmit",
-    "test": "pnpm build:worker && vitest run",
-    "test:browser": "pnpm build:worker && node scripts/browser-check.mjs",
-    "test:bugbash": "pnpm build:worker && node scripts/bugbash-check.mjs",
-    "test:package": "pnpm build && node scripts/package-check.mjs",
-    "benchmark": "pnpm build:worker && node scripts/benchmark.mjs",
-    "perf:profile": "pnpm build:worker && node scripts/profile.mjs",
-    "prepublishOnly": "pnpm verify",
-    "test:quality": "pnpm build:worker && node scripts/quality-check.mjs",
+    "test": "npm run build:worker && vitest run",
+    "test:browser": "npm run build:worker && node scripts/browser-check.mjs",
+    "test:studio": "npm run build:worker && node scripts/studio-check.mjs",
+    "test:bugbash": "npm run build:worker && node scripts/bugbash-check.mjs",
+    "test:package": "npm run build && node scripts/package-check.mjs",
+    "benchmark": "npm run build:worker && node scripts/benchmark.mjs",
+    "perf:profile": "npm run build:worker && node scripts/profile.mjs",
+    "prepublishOnly": "npm run verify",
+    "test:quality": "npm run build:worker && node scripts/quality-check.mjs",
     "doctor": "node scripts/react-doctor.mjs",
-    "verify": "pnpm typecheck && pnpm test && pnpm test:package && pnpm doctor"
+    "verify": "npm run typecheck && npm test && npm run test:package && npm run test:cli && npm run doctor",
+    "prepack": "npm run build",
+    "test:cli": "node --test test/cli.test.mjs",
+    "test:tarball": "node scripts/tarball-check.mjs"
   },
   "peerDependencies": {
     "react": ">=17",
@@ -118,6 +135,26 @@
     "vue": "^3.5.43"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
+  },
+  "dependencies": {
+    "playwright-core": "1.63.0"
+  },
+  "author": "Parth Jadhav",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ParthJadhav/metallic-badge.git"
+  },
+  "homepage": "https://github.com/ParthJadhav/metallic-badge#readme",
+  "bugs": {
+    "url": "https://github.com/ParthJadhav/metallic-badge/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "packageManager": "pnpm@11.10.0",
+  "bin": {
+    "metallic-badge": "./cli/index.mjs"
   }
 }

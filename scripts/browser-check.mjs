@@ -124,7 +124,7 @@ try {
     }
     check('badge settles face-forward after a drag', settled)
 
-    await page.selectOption('select >> nth=3', 'silver')
+    await page.getByRole('combobox', { name: 'Metal preset', exact: true }).selectOption('silver')
     await page.waitForTimeout(300)
     const silver = (await canvasStats(page))[0]
     check('changing metal preset re-renders', silver.sig !== s0.sig)

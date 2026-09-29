@@ -3,18 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Turn any SVG into an interactive metal and enamel badge. A small, framework-friendly library with a live badge studio." />
     <link rel="icon" href="data:," />
     <title>metallic-badge · gallery</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
-  <body>
+  <body class="gallery-page">
     <main>
       <header>
-        <h1>Limited Edition<br />Challenges</h1>
-        <p>Any SVG, turned into a physically based metal &amp; enamel badge.</p>
-        <nav><a href="./index.html">Gallery</a> · <a href="./studio.html">Studio</a> · <a href="./react.html">React</a> · <a href="./vue.html">Vue</a> · <a href="./element.html">Web Component</a></nav>
+        <a class="gallery-wordmark" href="./index.html">metallic-badge</a>
+        <nav aria-label="Examples"><a href="./studio.html">Studio ↗</a><a href="./react.html">React</a><a href="./vue.html">Vue</a><a href="./element.html">Web Component</a></nav>
+        <div class="gallery-intro"><div><span class="gallery-kicker">FROM SVG TO SOMETHING YOU CAN FEEL</span><h1>Small artwork.<br />Precious materials.</h1><p>Turn your icons, logos, and achievements into interactive metal &amp; enamel badges.</p><a class="studio-cta" href="./studio.html">Make your own badge ↗</a></div><div class="quick-start"><span>One component. Your artwork.</span><pre><code>import { MetallicBadge }<br />  from 'metallic-badge/react'<br /><br />&lt;MetallicBadge<br />  svg="/your-icon.svg"<br />  metal="gold"<br />  alt="Your award"<br />/&gt;</code></pre><code class="install-command">npm install metallic-badge</code></div></div>
       </header>
-      <section id="grid" class="grid"></section>
+      <div class="gallery-section-heading"><h2>A starting point for your next idea</h2><p>Hover to feel the finish. Open any badge to make it yours.</p></div>
+      <section id="grid" class="grid" aria-label="Badge examples"></section>
+      <footer class="gallery-footer">React · Vue · Web Components · Vanilla JS <span>MIT licensed · No runtime dependencies</span></footer>
     </main>
     <script type="module" src="./gallery.ts"></script>
   </body>

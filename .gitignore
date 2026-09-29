@@ -5,3 +5,8 @@ src/bake/worker-code.generated.ts
 .DS_Store
 *.log
 artifacts
+
+*.tgz
+.env
+.env.*
+!.env.example
