@@ -90,7 +90,7 @@
     "build:worker": "node scripts/build-worker.mjs",
     "build": "npm run build:worker && tsup && node scripts/build-cli-browser.mjs",
     "dev": "npm run build:worker && vite playground",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "npm run build:worker && tsc --noEmit",
     "test": "npm run build:worker && vitest run",
     "test:browser": "npm run build:worker && node scripts/browser-check.mjs",
     "test:studio": "npm run build:worker && node scripts/studio-check.mjs",
