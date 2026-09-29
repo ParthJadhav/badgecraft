@@ -94,9 +94,13 @@ try {
     const renderer = b.renderer
     const ext = renderer.gl.getExtension('WEBGL_lose_context')
     const restored = new Promise(resolve => renderer.canvas.addEventListener('webglcontextrestored', resolve, {once:true}))
-    ext.loseContext(); await wait(100); ext.restoreContext(); await restored; await wait(200)
+    ext.loseContext(); await wait(100); ext.restoreContext(); await restored
+    // Restoring the WebGL context starts an asynchronous bake and environment
+    // upload. Wait for their actual completion, including on slower CI GPUs.
+    const deadline = performance.now() + 5000
+    while ((!b.maps || !b.env || b.maps.entry.generation !== renderer.generation) && performance.now() < deadline) await wait(25)
     b.toDataURL()
-    return b.maps.entry.generation === renderer.generation && renderer.gl.getError() === renderer.gl.NO_ERROR
+    return !!b.maps && !!b.env && b.maps.entry.generation === renderer.generation && renderer.gl.getError() === renderer.gl.NO_ERROR
   })
   await check('context restore during environment download', async () => {
     const fetchOriginal = window.fetch
