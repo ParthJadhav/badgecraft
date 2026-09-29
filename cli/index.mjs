@@ -9,6 +9,7 @@ const help = `metallic-badge — turn an SVG into a metallic image
 
 Usage:
   metallic-badge icon.svg [options]
+  metallic-badge studio [--port 5199] [--open]
   metallic-badge icon.svg -o badge.png --metal gold --frame circle
   cat icon.svg | metallic-badge - -o badge.webp
 
@@ -39,7 +40,8 @@ Options:
   -h, --help                  Show this help
   -v, --version               Show version
 
-Requires Node.js 22+ and Google Chrome. Input must be a self-contained SVG
+Studio opens an interactive SVG editor locally. Run metallic-badge studio --help.
+Image exports require Node.js 22+ and Google Chrome. Input must be a self-contained SVG
 (maximum 10 MiB). External resources are blocked. PNG/WebP preserve transparency.
 Metallic lighting is rasterized; the output is not an editable vector SVG.
 `
@@ -53,6 +55,10 @@ function number(value, name, lo, hi, integer = false) {
 }
 
 async function main() {
+  if (process.argv[2] === 'studio') {
+    const { runStudio } = await import('./studio.mjs')
+    return runStudio(process.argv.slice(3))
+  }
   const strings = ['base', 'enamel', 'frame', 'mode', 'environment', 'background', 'color', 'format', 'quality', 'image-quality', 'pitch', 'yaw', 'roll', 'exposure', 'chrome-path', 'timeout']
   const { values: args, positionals } = parseArgs({
     allowPositionals: true,

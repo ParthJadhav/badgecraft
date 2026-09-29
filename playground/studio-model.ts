@@ -1,5 +1,6 @@
 import { environments, materials, type BadgeOptions, type FrameShape, type MaterialPreset, type ProfileShape } from 'metallic-badge'
 import { samples } from './samples'
+import { version } from '../package.json'
 
 export type Field =
   | { kind: 'select'; key: string; label: string; options: string[]; value: string }
@@ -55,7 +56,7 @@ export const fields: Field[] = [
 ]
 
 export type StudioState = Record<string, string | number | boolean | null>
-export type CodeFormat = 'react' | 'vue' | 'element' | 'vanilla'
+export type CodeFormat = 'react' | 'vue' | 'element' | 'vanilla' | 'html'
 export const STORAGE_KEY = 'metallic-badge.studio.v1'
 export const MAX_SVG_BYTES = 1024 * 1024
 
@@ -147,6 +148,9 @@ export function generateCode(options: BadgeOptions, source: string, format: Code
   const vars = `const options = ${js(config)}\nconst svg = ${js(source)}`
   if (format === 'react') return `import { MetallicBadge } from 'metallic-badge/react'\n\n${vars}\n\nexport default function Award() {\n  return <MetallicBadge {...options} svg={svg} size={240} alt="Custom badge" />\n}`.replace(`const options = ${js(config)}`, `const options = ${js(config)} as const`)
   if (format === 'vue') return `<script setup>\nimport { MetallicBadge } from 'metallic-badge/vue'\n\n${vars}\n</script>\n\n<template>\n  <MetallicBadge v-bind="options" :svg="svg" :size="240" alt="Custom badge" />\n</template>`
-  if (format === 'element') return `<metallic-badge id="award" alt="Custom badge" style="width:240px;height:240px"></metallic-badge>\n\n<script type="module">\nimport 'metallic-badge/element'\n\n${vars}\ndocument.querySelector('#award').options = { ...options, svg }\n</script>`
+  if (format === 'element' || format === 'html') {
+    const module = format === 'html' ? `https://cdn.jsdelivr.net/npm/metallic-badge@${version}/dist/element.js` : 'metallic-badge/element'
+    return `<metallic-badge id="award" alt="Custom badge" style="width:240px;height:240px"></metallic-badge>\n\n<script type="module">\nimport '${module}'\n\n${vars}\ndocument.querySelector('#award').options = { ...options, svg }\n</script>`
+  }
   return `import { MetallicBadge } from 'metallic-badge'\n\n${vars}\n\n// HTML: <div id="award" aria-label="Custom badge" style="width:240px;height:240px"></div>\nconst badge = new MetallicBadge(document.querySelector('#award'), { ...options, svg })\nawait badge.ready\n\n// When removing this view: badge.destroy()`
 }

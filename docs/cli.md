@@ -1,4 +1,33 @@
-# CLI and Node rendering
+# CLI, local Studio, and Node rendering
+
+## Interactive web Studio
+
+```sh
+npx metallic-badge studio
+npx metallic-badge studio --open
+npx metallic-badge studio --port 8080
+```
+
+Open the printed URL to upload, drop, or paste an SVG, adjust materials and
+lighting, export PNG images, or copy code for a website. `--open` opens Google
+Chrome; you can also open the URL yourself in a WebGL2-capable browser. Node.js
+22+ is required. No source checkout or development dependencies are needed.
+
+The app is bundled in the package and works offline after installation. SVGs
+are read by the browser; the local server never receives them or serves your
+working directory. Valid drafts are saved in that browser's local storage.
+The hosted version is at https://parthjadhav.github.io/metallic-badge/studio.html.
+
+The server listens on `127.0.0.1`, port 5199. If the default is occupied, it picks
+an available port and prints the URL. An explicitly requested occupied port
+fails with an explanation. Use `--port 0` to always pick an available port.
+Press Ctrl+C to stop. Use a consistent port to keep using the same saved draft
+(browser storage is tied to the URL's origin).
+
+Studio accepts SVGs up to 1 MiB and exports PNG at 512, 1024, or 2048 pixels.
+For WebP/JPEG or automation, use image conversion below.
+
+## Image conversion
 
 The CLI turns a self-contained SVG into a static metallic image with the same
 WebGL2 renderer as the browser library. It runs locally; it does not upload

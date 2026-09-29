@@ -1,7 +1,7 @@
 {
   "name": "metallic-badge",
-  "version": "0.1.0",
-  "description": "Turn SVG artwork into interactive metallic badges for React, Vue, Web Components and vanilla JS, or render PNG/WebP/JPEG images with the CLI.",
+  "version": "0.2.0",
+  "description": "Interactive metallic SVG badges for React, Vue, Web Components and JavaScript, with a web Studio and image export CLI.",
   "keywords": [
     "badge",
     "svg",
@@ -23,7 +23,8 @@
   "type": "module",
   "sideEffects": [
     "./dist/element.js",
-    "./dist/element.cjs"
+    "./dist/element.cjs",
+    "./src/element/index.ts"
   ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -88,7 +89,7 @@
   ],
   "scripts": {
     "build:worker": "node scripts/build-worker.mjs",
-    "build": "npm run build:worker && tsup && node scripts/build-cli-browser.mjs",
+    "build": "npm run build:worker && tsup && node scripts/build-cli-browser.mjs && npm run build:studio",
     "dev": "npm run build:worker && vite playground",
     "typecheck": "npm run build:worker && tsc --noEmit",
     "test": "npm run build:worker && vitest run",
@@ -103,8 +104,10 @@
     "doctor": "node scripts/react-doctor.mjs",
     "verify": "npm run typecheck && npm test && npm run test:package && npm run test:cli && npm run doctor",
     "prepack": "npm run build",
-    "test:cli": "node --test test/cli.test.mjs",
-    "test:tarball": "node scripts/tarball-check.mjs"
+    "test:cli": "node --test test/cli.test.mjs test/studio-server.test.mjs",
+    "test:tarball": "node scripts/tarball-check.mjs",
+    "build:studio": "vite build playground",
+    "test:studio:built": "node scripts/studio-check.mjs --built"
   },
   "peerDependencies": {
     "react": ">=17",
@@ -145,7 +148,7 @@
     "type": "git",
     "url": "git+https://github.com/ParthJadhav/metallic-badge.git"
   },
-  "homepage": "https://github.com/ParthJadhav/metallic-badge#readme",
+  "homepage": "https://parthjadhav.github.io/metallic-badge/",
   "bugs": {
     "url": "https://github.com/ParthJadhav/metallic-badge/issues"
   },

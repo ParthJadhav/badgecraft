@@ -6,6 +6,7 @@ import { defineConfig } from 'vite'
 const src = (p: string) => fileURLToPath(new URL(`../src/${p}`, import.meta.url))
 
 export default defineConfig({
+  base: './',
   root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [react(), vue()],
   resolve: {
@@ -17,7 +18,7 @@ export default defineConfig({
     ],
   },
   build: {
-    outDir: fileURLToPath(new URL('../playground-dist', import.meta.url)),
+    outDir: fileURLToPath(new URL('../dist/studio', import.meta.url)),
     emptyOutDir: true,
     rolldownOptions: {
       input: {

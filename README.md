@@ -4,7 +4,9 @@ Turn **any SVG** into a physically based, interactive **metal and enamel badge**
 
 Works with **React**, **Vue**, as a **Web Component** (Svelte, Angular, Solid, Astro, plain HTML), or from vanilla JS.
 
-![Gallery](https://cdn.jsdelivr.net/npm/metallic-badge@0.1.0/docs/gallery.jpg)
+**[Open the web Studio](https://parthjadhav.github.io/metallic-badge/studio.html)** · Upload an SVG, tweak its materials and lighting, then download a PNG or copy code for your site.
+
+![Gallery](https://cdn.jsdelivr.net/npm/metallic-badge@0.2.0/docs/gallery.jpg)
 
 ```tsx
 import { MetallicBadge } from 'metallic-badge/react'
@@ -27,6 +29,27 @@ npm install metallic-badge
 
 Node.js 22+ is required for installation and the CLI. React (≥17) and Vue (≥3.3) are optional peer dependencies. Only install the one you use. Google Chrome is needed only for CLI/Node image exports.
 
+## Web Studio
+
+Use the [hosted Studio](https://parthjadhav.github.io/metallic-badge/studio.html), or start the same app locally:
+
+```sh
+npx metallic-badge studio
+# Optional: open Google Chrome automatically
+npx metallic-badge studio --open
+# Choose a port (0 picks an available one)
+npx metallic-badge studio --port 8080
+```
+
+Open the printed URL. Upload, drop, or paste an SVG; adjust metal, enamel, relief,
+lighting, frame, and pose; export a transparent PNG at 512, 1024, or 2048 pixels.
+Copy the finished recipe as React, Vue, Web Component, vanilla JS, or plain HTML
+with a CDN import. Artwork and saved drafts stay in your browser.
+
+The local app is included in the npm package: no checkout, build tools, or extra
+dependencies to install. It serves only on `127.0.0.1`; press Ctrl+C to stop it.
+After installation it can run offline. Browser rendering requires WebGL2.
+
 ## CLI: SVG to metallic image
 
 ```sh
@@ -40,9 +63,28 @@ lighting, frame, background, and pose controls. It works with local files or pip
 SVG markup, without uploading artwork. Use `--help` for all flags.
 
 For scripted exports, import `renderBadge` from `metallic-badge/node`.
-See the [CLI and Node API guide](https://unpkg.com/metallic-badge@0.1.0/docs/cli.md) for setup, examples, and limitations.
+See the [CLI and Node API guide](https://unpkg.com/metallic-badge@0.2.0/docs/cli.md) for setup, examples, and limitations.
 
 ## Usage
+
+### Plain HTML — no build tools
+
+Paste this into an HTML page served by your site. Replace `src` with your SVG URL;
+the custom element handles rendering and interaction.
+
+```html
+<script type="module" src="https://cdn.jsdelivr.net/npm/metallic-badge@0.2.0/dist/element.js"></script>
+<metallic-badge
+  src="/awards/star.svg"
+  metal="gold"
+  alt="Star award"
+  style="width:240px;height:240px"
+></metallic-badge>
+```
+
+For a self-contained snippet with your SVG and custom settings, choose **HTML · CDN**
+in the Studio's code panel. CDN imports need internet access; bundled npm imports
+work with your site's own assets.
 
 ### React
 
@@ -303,7 +345,7 @@ relief and lighting, and taking the result into your app:
 - Valid SVG drafts save locally in your browser. Studio still works when local
   storage is unavailable. Selecting a starting point loads its complete recipe.
 
-![Studio](https://cdn.jsdelivr.net/npm/metallic-badge@0.1.0/docs/studio.jpg)
+![Studio](https://cdn.jsdelivr.net/npm/metallic-badge@0.2.0/docs/studio.jpg)
 
 ```sh
 pnpm install
@@ -323,10 +365,10 @@ pnpm typecheck
 pnpm doctor          # full React Doctor scan; complete 100/100 required
 pnpm verify          # types, unit tests, package build/SSR, CLI checks, Doctor 100
 pnpm build           # ESM + CJS + .d.ts + CLI renderer into dist/
-pnpm exec vite build playground # build the gallery and Studio into playground-dist/
+pnpm build:studio    # build the gallery and Studio into dist/studio/
 ```
 
-See [profiling and paired A/B comparisons](https://unpkg.com/metallic-badge@0.1.0/docs/performance.md) for baseline
+See [profiling and paired A/B comparisons](https://unpkg.com/metallic-badge@0.2.0/docs/performance.md) for baseline
 snapshots, measurement boundaries, raw evidence, and quality checks.
 
 Maintainers: see [release setup and publishing](https://github.com/ParthJadhav/metallic-badge/blob/main/docs/releasing.md).
@@ -339,7 +381,7 @@ React Doctor runs `npx react-doctor@latest` without scan caches and requires net
 incomplete scans fail verification. The JSON report is saved in
 `node_modules/.cache/react-doctor/report.json`. Reviewed inline exceptions cover
 dedicated-worker messages and existing object-URL cleanup lifecycles.
-`doctor.config.json` excludes the generated `playground-dist/` bundle; all
+`doctor.config.json` excludes generated bundles; all
 authored source remains in the full scan.
 
 Run browser suites sequentially, after build commands have finished: rebuilding

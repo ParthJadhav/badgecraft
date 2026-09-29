@@ -61,9 +61,10 @@ tarball before account setup is complete.
 ## Local development and packaging
 
 - `npm run build`: ESM/CJS browser packages, declarations, bundled worker, and
-  self-contained CLI browser renderer.
+  self-contained CLI browser renderer, and ready-to-serve web Studio in `dist/studio`.
 - `npm run verify`: types, unit tests, build/import/SSR tests, CLI tests, Doctor.
-- `npm run test:tarball`: verify the distributable in a clean npm project.
+- `npm run test:tarball`: verify the distributable, local Studio, and browser embeds in a clean npm project.
+- `npm run test:studio:built`: exercise the production editor in Google Chrome after building.
 - `npm pack`: build via `prepack`, then produce a ready-to-install tarball.
 - `npm publish`: runs `verify` and builds via `prepack` before publication.
 
@@ -72,3 +73,15 @@ published tarball has no lifecycle scripts. `test:tarball` uses `npm pack
 --ignore-scripts` after a verified build, preventing recursive lifecycle runs.
 The `files` allowlist excludes tests, Studio sources, internal product notes, and
 local artifacts. Never add `.npmrc` credentials to the package or repository.
+
+## Hosted web Studio
+
+GitHub Pages is configured to use Actions. The private source stays private;
+only `dist/studio` is deployed to https://parthjadhav.github.io/metallic-badge/.
+`.github/workflows/pages.yml` deploys each published release, or can be run
+manually with `gh workflow run pages.yml --ref v<version>`. Release npm and the
+website together so version-pinned CDN snippets resolve to the matching package.
+
+The build uses relative asset URLs and can also be uploaded to any static host
+under a subdirectory. No server-side code, account, or API key is required.
+`studio.html` is the editor; `index.html` is the gallery with integration demos.

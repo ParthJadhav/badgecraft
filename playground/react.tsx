@@ -18,7 +18,7 @@ function App() {
       <header>
         <h1>React</h1>
         <p>
-          <code>{'<MetallicBadge svg="/svgs/lightning.svg" metal="gold" />'}</code>
+          <code>{'<MetallicBadge svg="./svgs/lightning.svg" metal="gold" />'}</code>
         </p>
         <nav>
           <a href="./index.html">Gallery</a> · <a href="./studio.html">Studio</a> · <a href="./react.html">React</a> · <a href="./vue.html">Vue</a> ·{' '}
@@ -28,7 +28,7 @@ function App() {
       <div style={{ display: 'flex', gap: 24, alignItems: 'center', flexWrap: 'wrap' }}>
         <MetallicBadge
           ref={hero}
-          svg="/svgs/lightning.svg"
+          svg="./svgs/lightning.svg"
           metal={metal}
           locked={locked}
           interaction="drag"
@@ -36,9 +36,9 @@ function App() {
           alt="Lightning award"
           onReady={onReady}
         />
-        <MetallicBadge svg="/svgs/trophy.svg" frame="hexagon" metal={metal} size={200} onReady={onReady} />
+        <MetallicBadge svg="./svgs/trophy.svg" frame="hexagon" metal={metal} size={200} onReady={onReady} />
         <MetallicBadge
-          svg="/svgs/heart.svg"
+          svg="./svgs/heart.svg"
           metal="silver"
           accent="candy"
           relief={{ depth: 0.06 }}

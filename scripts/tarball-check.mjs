@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { checkEmbeds } from './embed-check.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const temp = mkdtempSync(join(tmpdir(), 'metallic-package-'))
@@ -15,7 +16,7 @@ try {
   // Build is already verified by test:package; prepack itself is checked separately.
   const [packed] = JSON.parse(run(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', temp], root))
   const paths = packed.files.map((file) => file.path)
-  for (const path of ['dist/index.js', 'dist/index.cjs', 'dist/index.d.ts', 'dist/index.d.cts', 'dist/cli-browser.js', 'cli/index.mjs', 'cli/render.mjs', 'cli/render.d.ts', 'LICENSE', 'README.md']) assert.ok(paths.includes(path), `${path} is shipped`)
+  for (const path of ['dist/index.js', 'dist/index.cjs', 'dist/index.d.ts', 'dist/index.d.cts', 'dist/cli-browser.js', 'cli/index.mjs', 'cli/render.mjs', 'cli/render.d.ts', 'cli/studio.mjs', 'dist/studio/studio.html', 'dist/studio/index.html', 'dist/studio/svgs/star.svg', 'LICENSE', 'README.md']) assert.ok(paths.includes(path), `${path} is shipped`)
   for (const path of paths) assert.ok(!/^(src|test|scripts|playground|artifacts|\.github)\//.test(path), `no private development file: ${path}`)
   assert.ok(!paths.includes('docs/product-opportunities.md'), 'internal roadmap is excluded')
   // Windows has no POSIX executable bits; npm creates a .cmd shim there.
@@ -39,6 +40,17 @@ assert.throws(() => require.resolve('vue'));
 `)
   run(process.execPath, ['core.mjs'])
   run(npm, ['exec', '--offline', '--', 'metallic-badge', '--help'])
+  assert.match(run(npm, ['exec', '--offline', '--', 'metallic-badge', 'studio', '--help']), /No checkout or build tools needed/)
+  const installed = join(temp, 'node_modules/metallic-badge')
+  const { startStudio } = await import(pathToFileURL(join(installed, 'cli/studio.mjs')).href)
+  const studio = await startStudio({ port: 0 })
+  try {
+    const html = await (await fetch(studio.url)).text()
+    assert.match(html, /id="svg-file"/)
+    const script = html.match(/src="([^"]+\.js)"/)[1]
+    assert.equal((await fetch(new URL(script, studio.url))).status, 200)
+  } finally { studio.server.closeAllConnections(); await new Promise((done) => studio.server.close(done)) }
+  await checkEmbeds(installed)
   const fixture = join(temp, 'star.svg')
   copyFileSync(join(root, 'test/fixtures/star.svg'), fixture)
   run(npm, ['exec', '--offline', '--', 'metallic-badge', fixture, '--size', '128', '-o', 'star.png'])

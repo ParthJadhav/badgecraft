@@ -177,6 +177,9 @@ async function apply(token: number) {
 
 function updateCode() {
   if (validOptions) code.textContent = generateCode(validOptions, validSource, format.value as CodeFormat)
+  const hint = document.querySelector('#install-hint')!
+  hint.querySelector('code')!.textContent = format.value === 'html' ? 'No install needed' : 'npm install metallic-badge'
+  hint.querySelector('span')!.textContent = format.value === 'html' ? 'Paste into your HTML page' : 'Then paste into your project'
 }
 format.addEventListener('change', updateCode)
 $('reset').addEventListener('click', () => {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://react.doctor/schema/config.json",
   "ignore": {
-    "files": ["playground-dist/**"]
+    "files": ["dist/**", "playground-dist/**"]
   }
 }

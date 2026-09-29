@@ -17,16 +17,16 @@ const onReady = () => {
   <main>
     <header>
       <h1>Vue</h1>
-      <p><code>&lt;MetallicBadge svg="/svgs/parks.svg" metal="gold" /&gt;</code></p>
+      <p><code>&lt;MetallicBadge svg="./svgs/parks.svg" metal="gold" /&gt;</code></p>
       <nav>
         <a href="./index.html">Gallery</a> · <a href="./studio.html">Studio</a> · <a href="./react.html">React</a> · <a href="./vue.html">Vue</a> ·
         <a href="./element.html">Web Component</a>
       </nav>
     </header>
     <div style="display: flex; gap: 24px; align-items: center; flex-wrap: wrap">
-      <MetallicBadge ref="hero" svg="/svgs/parks.svg" :metal="metal" :environment="env" :size="280" idle="float" @ready="onReady" />
-      <MetallicBadge svg="/svgs/star.svg" frame="circle" :metal="metal" :environment="env" :size="200" @ready="onReady" />
-      <MetallicBadge svg="/svgs/planet.svg" :metal="metal" :environment="env" :relief="{ depth: 0.06, enamelDome: 0.2 }" :size="200" @ready="onReady" />
+      <MetallicBadge ref="hero" svg="./svgs/parks.svg" :metal="metal" :environment="env" :size="280" idle="float" @ready="onReady" />
+      <MetallicBadge svg="./svgs/star.svg" frame="circle" :metal="metal" :environment="env" :size="200" @ready="onReady" />
+      <MetallicBadge svg="./svgs/planet.svg" :metal="metal" :environment="env" :relief="{ depth: 0.06, enamelDome: 0.2 }" :size="200" @ready="onReady" />
     </div>
     <p style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 24px">
       <button v-for="m in metals" :key="m" :aria-pressed="m === metal" @click="metal = m">{{ m }}</button>
