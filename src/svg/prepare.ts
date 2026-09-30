@@ -64,7 +64,7 @@ export function parseSvg(source: string): Element {
   const doc = new DOMParser().parseFromString(ensureNamespaces(source), 'image/svg+xml')
   const root = doc.documentElement
   if (!root || root.localName !== 'svg' || root.namespaceURI !== SVG_NS || doc.getElementsByTagName('parsererror').length > 0) {
-    throw new Error('metallic-badge: the input is not a valid SVG document')
+    throw new Error('badgecraft: the input is not a valid SVG document')
   }
   // Classification attaches artwork to a live document. Strip executable
   // content before importing it, including handlers nested inside defs.
@@ -308,7 +308,7 @@ function buildPass(
  * material slots, and emit the four render passes at `size` pixels.
  */
 export function prepareSvg(source: string, options: PrepareOptions, size: number): PreparedSvg {
-  if (typeof document === 'undefined') throw new Error('metallic-badge: SVG preparation needs a browser DOM')
+  if (typeof document === 'undefined') throw new Error('badgecraft: SVG preparation needs a browser DOM')
   let root = document.importNode(parseSvg(source), true)
 
   const host = document.createElement('div')

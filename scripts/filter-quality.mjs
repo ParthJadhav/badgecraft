@@ -16,7 +16,7 @@ try {
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
-  await page.goto('http://localhost:5194/?size=160')
+  await page.goto('http://localhost:5194/gallery.html?size=160')
   await page.waitForFunction(() => window.__ready)
   const result = await page.evaluate(() => {
     const badges = window.__badges.slice(0, -1) // locked artwork has no material shading

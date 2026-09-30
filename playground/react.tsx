@@ -1,6 +1,6 @@
 import { StrictMode, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MetallicBadge, type MetallicBadgeRef } from 'metallic-badge/react'
+import { Badgecraft, type BadgecraftRef } from 'badgecraft/react'
 
 const metals = ['gold', 'silver', 'rose-gold', 'copper', 'platinum', 'black-chrome'] as const
 let readyCount = 0
@@ -8,7 +8,7 @@ let readyCount = 0
 function App() {
   const [metal, setMetal] = useState<(typeof metals)[number]>('gold')
   const [locked, setLocked] = useState(false)
-  const hero = useRef<MetallicBadgeRef>(null)
+  const hero = useRef<BadgecraftRef>(null)
   const onReady = () => {
     readyCount++
     if (readyCount >= 3) window.__ready = true
@@ -18,7 +18,7 @@ function App() {
       <header>
         <h1>React</h1>
         <p>
-          <code>{'<MetallicBadge svg="./svgs/lightning.svg" metal="gold" />'}</code>
+          <code>{'<Badgecraft svg="./logos/apple.svg" metal="gold" />'}</code>
         </p>
         <nav>
           <a href="./index.html">Gallery</a> · <a href="./studio.html">Studio</a> · <a href="./react.html">React</a> · <a href="./vue.html">Vue</a> ·{' '}
@@ -26,19 +26,19 @@ function App() {
         </nav>
       </header>
       <div style={{ display: 'flex', gap: 24, alignItems: 'center', flexWrap: 'wrap' }}>
-        <MetallicBadge
+        <Badgecraft
           ref={hero}
-          svg="./svgs/lightning.svg"
+          svg="./logos/apple.svg"
           metal={metal}
           locked={locked}
           interaction="drag"
           size={280}
-          alt="Lightning award"
+          alt="Apple logo award"
           onReady={onReady}
         />
-        <MetallicBadge svg="./svgs/trophy.svg" frame="hexagon" metal={metal} size={200} onReady={onReady} />
-        <MetallicBadge
-          svg="./svgs/heart.svg"
+        <Badgecraft svg="./logos/atlassian.svg" frame="hexagon" metal={metal} size={200} onReady={onReady} />
+        <Badgecraft
+          svg="./logos/meta.svg"
           metal="silver"
           accent="candy"
           relief={{ depth: 0.06 }}

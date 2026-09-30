@@ -8,7 +8,7 @@ import {
   type App,
   type PropType,
 } from 'vue'
-import { MetallicBadge as Badge } from '../badge'
+import { Badgecraft as Badge } from '../badge'
 import { cssSize, pickOptions } from '../option-keys'
 import type {
   BadgeMode,
@@ -30,14 +30,14 @@ const material = [String, Object] as PropType<MaterialInput>
 const bool = { type: Boolean, default: undefined }
 
 /**
- * Vue 3 binding for metallic-badge.
+ * Vue 3 binding for badgecraft.
  *
  * ```vue
- * <MetallicBadge svg="/award.svg" metal="gold" :size="200" @ready="..." />
+ * <Badgecraft svg="/award.svg" metal="gold" :size="200" @ready="..." />
  * ```
  */
-export const MetallicBadge = defineComponent({
-  name: 'MetallicBadge',
+export const Badgecraft = defineComponent({
+  name: 'Badgecraft',
   props: {
     svg: { type: [String, Object] as PropType<string | SVGElement>, required: true },
     mode: String as PropType<BadgeMode>,
@@ -112,11 +112,11 @@ export const MetallicBadge = defineComponent({
   },
 })
 
-/** `app.use(MetallicBadgePlugin)` registers `<MetallicBadge>` globally. */
-export const MetallicBadgePlugin = {
+/** `app.use(BadgecraftPlugin)` registers `<Badgecraft>` globally. */
+export const BadgecraftPlugin = {
   install(app: App) {
-    app.component('MetallicBadge', MetallicBadge)
+    app.component('Badgecraft', Badgecraft)
   },
 }
 
-export default MetallicBadge
+export default Badgecraft

@@ -16,7 +16,7 @@ At a 390px viewport, the page overflowed to 544px.
 For context, [Paper's Liquid Metal](https://shaders.paper.design/liquid-metal)
 offers a custom-image input and a React configuration example. My inference is
 that a smooth artwork-to-code workflow is a useful baseline for this kind of
-tool. Metallic Badge's relief geometry and separate enamel/metal treatment are
+tool. Badgecraft's relief geometry and separate enamel/metal treatment are
 the features to demonstrate prominently. This was a focused product comparison,
 not a demand or market-size study.
 

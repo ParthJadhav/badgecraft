@@ -1,0 +1,96 @@
+/* Shared design tokens and primitives for the landing page and the Studio. */
+:root {
+  color-scheme: dark;
+  --bg: #09090b;
+  --surface: #111114;
+  --surface-2: #18181c;
+  --surface-3: #222228;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.14);
+  --text: #f4f4f5;
+  --text-2: #b4b4bc;
+  --muted: #85858f;
+  --accent: #f1d38b;
+  --accent-strong: #ffe3a1;
+  --accent-ink: #231a06;
+  --danger: #ff9f95;
+  --danger-bg: rgb(255 96 80 / 0.1);
+  --radius: 12px;
+  --radius-lg: 20px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; }
+a { color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
+img, svg { display: block; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: rgb(241 211 139 / 0.35); }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 36px; padding: 0 14px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text);
+  font-size: 13.5px; font-weight: 550; letter-spacing: -0.005em; line-height: 1;
+  text-decoration: none; cursor: pointer; white-space: nowrap; user-select: none;
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease), transform 120ms var(--ease);
+}
+.btn:hover:not(:disabled) { background: var(--surface-3); border-color: rgb(255 255 255 / 0.22); }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn svg { flex: none; }
+.btn-primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.btn-primary:hover:not(:disabled) { background: var(--accent-strong); border-color: transparent; }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+.btn-ghost:hover:not(:disabled) { background: rgb(255 255 255 / 0.06); border-color: transparent; color: var(--text); }
+.btn-lg { min-height: 46px; padding: 0 20px; border-radius: 12px; font-size: 15px; }
+.btn-icon { width: 36px; padding: 0; }
+
+.kbd {
+  font: 500 11px/1 var(--mono); color: var(--muted); padding: 3px 5px; border-radius: 5px;
+  border: 1px solid var(--line-strong); background: var(--surface);
+}
+
+/* Segmented tabs */
+.tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--line); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.tab {
+  min-height: 30px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent;
+  color: var(--text-2); font-size: 13px; font-weight: 550; cursor: pointer; white-space: nowrap;
+  transition: background-color 160ms var(--ease), color 160ms var(--ease);
+}
+.tab:hover { color: var(--text); }
+.tab[aria-selected='true'], .tab[aria-pressed='true'] { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 1px 3px rgb(0 0 0 / 0.4); }
+
+/* Code */
+.code {
+  margin: 0; padding: 16px 18px; overflow: auto; font: 12.5px/1.7 var(--mono); color: #d6d6de;
+  tab-size: 2; white-space: pre;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; scroll-behavior: auto !important; }
+}
+
+/* A native radio or checkbox stretched invisibly over its visual face: keeps
+   keyboard, screen reader, and pointer behaviour of the real control. */
+.choice-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; z-index: 1; }
+
+/* Framework marks in tabs: quiet until selected. */
+.tab { display: inline-flex; align-items: center; gap: 7px; }
+.tab .framework-icon { flex: none; opacity: 0.55; filter: saturate(0.5); transition: opacity 160ms var(--ease), filter 160ms var(--ease); }
+.tab:hover .framework-icon, .tab[aria-selected='true'] .framework-icon { opacity: 1; filter: none; }

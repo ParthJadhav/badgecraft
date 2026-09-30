@@ -43,7 +43,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1600, height: 1600 }, deviceScaleFactor: dpr })
     page.on('pageerror', error => report.failures.push(error.message))
     page.on('console', message => { if (message.type() === 'error') report.failures.push(message.text()) })
-    await page.goto(`http://localhost:5197/?size=${size}`)
+    await page.goto(`http://localhost:5197/gallery.html?size=${size}`)
     await page.waitForFunction(() => window.__ready === true)
     const renderer = await page.evaluate(() => {
       const gl = window.__badges[0].renderer?.gl

@@ -52,7 +52,7 @@ try {
         return result
       }
     })
-    await page.goto('http://localhost:5198/?size=110')
+    await page.goto('http://localhost:5198/gallery.html?size=110')
     await page.waitForFunction(() => window.__ready)
     const result = await page.evaluate(async () => {
       const coldMs = performance.now()
@@ -65,7 +65,7 @@ try {
         const host = document.createElement('div')
         host.style.cssText = 'width:110px;height:110px'
         grid.appendChild(host)
-        all.push(new Badge(host, { svg: `/svgs/${svgs[i % 6]}.svg` }))
+        all.push(new Badge(host, { svg: `/fixtures/svgs/${svgs[i % 6]}.svg` }))
       }
       await Promise.all(all.map(b => b.ready))
       const batchMs = performance.now() - start

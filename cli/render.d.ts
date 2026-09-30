@@ -16,5 +16,5 @@ export interface RenderOptions extends Omit<BadgeOptions, 'svg' | 'onReady' | 'o
   sandbox?: boolean
 }
 
-/** Convert self-contained SVG markup to a metallic image. Requires Google Chrome. */
+/** Convert self-contained SVG markup to a badge image. Requires Google Chrome. */
 export function renderBadge(svg: string, options?: RenderOptions): Promise<Buffer>

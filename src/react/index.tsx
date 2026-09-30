@@ -1,11 +1,11 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, type CSSProperties, type HTMLAttributes } from 'react'
-import { MetallicBadge as Badge } from '../badge'
+import { Badgecraft as Badge } from '../badge'
 import { cssSize, optionKeySet, pickOptions } from '../option-keys'
-import type { BadgeOptions, MetallicBadgeHandle } from '../types'
+import type { BadgeOptions, BadgecraftHandle } from '../types'
 
 export type * from '../types'
 
-export interface MetallicBadgeProps
+export interface BadgecraftProps
   extends BadgeOptions,
     Omit<HTMLAttributes<HTMLDivElement>, 'onError' | 'color' | 'children'> {
   /** Width and height of the badge (number = px). Default 160. */
@@ -16,20 +16,20 @@ export interface MetallicBadgeProps
   style?: CSSProperties
 }
 
-export interface MetallicBadgeRef extends MetallicBadgeHandle {
+export interface BadgecraftRef extends BadgecraftHandle {
   glint(): void
   /** The underlying framework-agnostic instance. */
   readonly instance: Badge | null
 }
 
 /**
- * React binding for metallic-badge.
+ * React binding for badgecraft.
  *
  * ```tsx
- * <MetallicBadge svg="/award.svg" metal="gold" size={200} />
+ * <Badgecraft svg="/award.svg" metal="gold" size={200} />
  * ```
  */
-export const MetallicBadge = forwardRef<MetallicBadgeRef, MetallicBadgeProps>(function MetallicBadge(props, ref) {
+export const Badgecraft = forwardRef<BadgecraftRef, BadgecraftProps>(function Badgecraft(props, ref) {
   const { size, alt, style, className, ...rest } = props
   const options = pickOptions(rest as Record<string, unknown>)
   const dom: Record<string, unknown> = {}
@@ -80,4 +80,4 @@ export const MetallicBadge = forwardRef<MetallicBadgeRef, MetallicBadgeProps>(fu
   )
 })
 
-export default MetallicBadge
+export default Badgecraft

@@ -11,7 +11,7 @@ import { renderBadge } from '../cli/render.mjs'
 const exec = promisify(execFile)
 const cli = fileURLToPath(new URL('../cli/index.mjs', import.meta.url))
 const fixture = fileURLToPath(new URL('./fixtures/star.svg', import.meta.url))
-const temp = await mkdtemp(join(tmpdir(), 'metallic-cli-'))
+const temp = await mkdtemp(join(tmpdir(), 'badgecraft-cli-'))
 after(() => rm(temp, { recursive: true, force: true }))
 const run = (args, options = {}) => exec(process.execPath, [cli, ...args], { timeout: 90000, ...options })
 const svg = await readFile(fixture, 'utf8')
@@ -34,7 +34,7 @@ test('help, version and material discovery need no browser', async () => {
 
 test('reject invalid arguments before launching Chrome', async () => {
   for (const args of [[], [fixture, '--size', '0'], [fixture, '--size', '20.5'], [fixture, '--size', ''], [fixture, '--metal', 'made-up'], [fixture, '--frame', 'triangle'], [fixture, '--format', 'svg'], [fixture, '--environment', 'https://example.com'], [fixture, '--yaw', 'NaN'], [fixture, '--output', fixture, '--force'], [fixture, '--unknown'], [fixture, '--format', 'jpeg', '-o', 'wrong.png']]) {
-    await assert.rejects(run(args), (error) => error.code === 1 && /metallic-badge:/.test(error.stderr))
+    await assert.rejects(run(args), (error) => error.code === 1 && /badgecraft:/.test(error.stderr))
   }
 })
 
@@ -55,7 +55,7 @@ test('default output filename is next to the SVG', async () => {
   const input = join(temp, 'default.svg')
   await writeFile(input, svg)
   await run([input, '-s', '96'])
-  pngSize(await readFile(join(temp, 'default.metallic.png')), 96)
+  pngSize(await readFile(join(temp, 'default.badge.png')), 96)
 })
 
 test('stdin and binary stdout stay clean', async () => {
@@ -90,7 +90,7 @@ test('invalid SVG, invisible artwork and invalid colors fail without creating ou
 })
 
 test('missing Chrome provides actionable setup instructions', async () => {
-  await assert.rejects(renderBadge(svg, { executablePath: join(temp, 'missing-chrome') }), /Install Chrome or set METALLIC_BADGE_CHROME_PATH/)
+  await assert.rejects(renderBadge(svg, { executablePath: join(temp, 'missing-chrome') }), /Install Chrome or set BADGECRAFT_CHROME_PATH/)
 })
 
 test('API validates bounds and rejects network environments', async () => {

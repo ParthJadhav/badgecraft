@@ -163,7 +163,7 @@ try {
   })
   await check('removing custom element artwork clears stale canvas', async () => {
     await import(srcBase + 'element/index.ts')
-    const el = document.createElement('metallic-badge'); el.setAttribute('src',art); document.body.append(el); await el.ready
+    const el = document.createElement('badge-craft'); el.setAttribute('src',art); document.body.append(el); await el.ready
     el.removeAttribute('src'); await wait(20); return !el.shadowRoot.querySelector('canvas')
   })
   await check('reduced motion suppresses programmatic spin and glint', async () => {
@@ -180,7 +180,7 @@ try {
   })
   await check('custom element preserves explicit labels and clears generated labels', async () => {
     await import(srcBase + 'element/index.ts')
-    const el = document.createElement('metallic-badge'); el.options = {svg:art}; el.setAttribute('alt','First'); document.body.append(el); await el.ready
+    const el = document.createElement('badge-craft'); el.options = {svg:art}; el.setAttribute('alt','First'); document.body.append(el); await el.ready
     el.removeAttribute('alt'); await wait(30)
     const removed = !el.hasAttribute('aria-label')
     el.setAttribute('aria-label','Explicit'); el.setAttribute('alt','Second'); await wait(30)
@@ -188,7 +188,7 @@ try {
   })
   await check('custom element alt changes update accessible name', async () => {
     await import(srcBase + 'element/index.ts')
-    const el = document.createElement('metallic-badge'); el.options = {svg: art}; el.setAttribute('alt','First'); document.body.append(el); await el.ready
+    const el = document.createElement('badge-craft'); el.options = {svg: art}; el.setAttribute('alt','First'); document.body.append(el); await el.ready
     el.setAttribute('alt','Second'); await wait(30); return el.getAttribute('aria-label') === 'Second'
   })
 } finally { await browser?.close(); await server.close() }

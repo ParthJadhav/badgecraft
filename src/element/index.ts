@@ -1,14 +1,14 @@
 /**
- * `<metallic-badge>` custom element. Works in plain HTML and any framework.
+ * `<badge-craft>` custom element. Works in plain HTML and any framework.
  *
  * ```html
- * <script type="module">import 'metallic-badge/element'</script>
- * <metallic-badge src="/award.svg" metal="gold" frame="hexagon"></metallic-badge>
- * <metallic-badge metal="silver"><svg viewBox="0 0 24 24">…</svg></metallic-badge>
+ * <script type="module">import 'badgecraft/element'</script>
+ * <badge-craft src="/award.svg" metal="gold" frame="hexagon"></badge-craft>
+ * <badge-craft metal="silver"><svg viewBox="0 0 24 24">…</svg></badge-craft>
  * ```
  */
 
-import { MetallicBadge as Badge } from '../badge'
+import { Badgecraft as Badge } from '../badge'
 import type { BadgeOptions } from '../types'
 
 export type * from '../types'
@@ -57,7 +57,7 @@ const attributes: Record<string, [keyof BadgeOptions, Parser]> = {
   padding: ['padding', number],
 }
 
-export interface MetallicBadgeElement extends HTMLElement {
+export interface BadgecraftElement extends HTMLElement {
   /** Options set from JavaScript; merged over attributes. */
   options: Partial<BadgeOptions>
   spin(turns?: number): void
@@ -68,7 +68,7 @@ export interface MetallicBadgeElement extends HTMLElement {
 }
 
 function createElementClass(): CustomElementConstructor {
-  return class MetallicBadgeElementImpl extends HTMLElement implements MetallicBadgeElement {
+  return class BadgecraftElementImpl extends HTMLElement implements BadgecraftElement {
     static get observedAttributes() {
       return [...Object.keys(attributes), 'alt']
     }
@@ -210,7 +210,7 @@ function createElementClass(): CustomElementConstructor {
 }
 
 /** Register the custom element (idempotent). Returns the constructor. */
-export function defineMetallicBadge(tagName = 'metallic-badge'): CustomElementConstructor | undefined {
+export function defineBadgecraft(tagName = 'badge-craft'): CustomElementConstructor | undefined {
   if (typeof customElements === 'undefined') return undefined
   const existing = customElements.get(tagName)
   if (existing) return existing
@@ -219,10 +219,10 @@ export function defineMetallicBadge(tagName = 'metallic-badge'): CustomElementCo
   return ctor
 }
 
-defineMetallicBadge()
+defineBadgecraft()
 
 declare global {
   interface HTMLElementTagNameMap {
-    'metallic-badge': MetallicBadgeElement
+    'badge-craft': BadgecraftElement
   }
 }

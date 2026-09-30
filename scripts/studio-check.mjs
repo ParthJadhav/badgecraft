@@ -18,8 +18,8 @@ if (built) {
   const [serve] = server.listeners('request')
   server.removeAllListeners('request')
   server.on('request', (req, res) => {
-    if (!req.url.startsWith('/demo/metallic-badge/')) { res.writeHead(404).end(); return }
-    req.url = req.url.slice('/demo/metallic-badge'.length)
+    if (!req.url.startsWith('/demo/badgecraft/')) { res.writeHead(404).end(); return }
+    req.url = req.url.slice('/demo/badgecraft'.length)
     serve(req, res)
   })
 }
@@ -27,9 +27,17 @@ let browser
 const artwork = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#ed6388" d="M50 5 95 90H5z"/><text x="30" y="70">A &amp; B</text></svg>'
 const artifactDir = fileURLToPath(new URL('../artifacts/studio-check', import.meta.url))
 await mkdir(artifactDir, { recursive: true })
-const base = app ? `${app.url}/demo/metallic-badge` : 'http://localhost:5199'
+const base = app ? `${app.url}/demo/badgecraft` : 'http://localhost:5199'
 let checks = 0
 const check = (name, condition) => { assert.ok(condition, name); console.log(`✓ ${name}`); checks++ }
+const radio = (page, name, value) => page.locator(`input[name=${name}][value="${value}"]`)
+const choose = (page, group, label) => page.getByRole('group', { name: new RegExp(`^${group}`) }).getByRole('radio', { name: label, exact: true }).check()
+const ready = (page) => page.waitForFunction(() => window.__ready)
+// Drafts save shortly after the last change; wait before reloading.
+const saved = (page) => page.waitForTimeout(400)
+const exportEnabled = (page) => page.waitForFunction(() => !document.querySelector('#png').disabled)
+const codeFormats = { react: 'React', vue: 'Vue', element: 'Web Component', html: 'Plain HTML', vanilla: 'JavaScript' }
+
 try {
   browser = await chromium.launch({ channel: 'chrome' })
   const context = await browser.newContext({ viewport: { width: 1360, height: 1000 }, permissions: ['clipboard-read', 'clipboard-write'] })
@@ -37,32 +45,56 @@ try {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(`${base}/index.html`)
-  await page.waitForFunction(() => window.__ready)
-  check('every gallery example has an accessible Studio link', await page.getByRole('link', { name: /^Open .* in Studio$/ }).count() === 9)
-  await page.screenshot({ path: `${artifactDir}/gallery.png`, fullPage: true })
-  await page.getByRole('link', { name: 'Open Heart Month in Studio' }).click()
-  await page.waitForFunction(() => window.__ready)
-  check('gallery link restores the complete material recipe', await page.locator('[name=metal]').inputValue() === 'silver' && await page.locator('[name=accent]').inputValue() === 'candy')
+  await ready(page)
+  check('every gallery example links to the Studio', await page.getByRole('link', { name: /^Customize .* in the Studio$/ }).count() === 8)
+  await page.screenshot({ path: `${artifactDir}/landing.png`, fullPage: true })
+  await page.getByRole('link', { name: 'Customize Apple in the Studio' }).click()
+  await ready(page)
+  check('gallery link restores the complete material recipe', await radio(page, 'metal', 'silver').isChecked() && await radio(page, 'base', 'obsidian').isChecked() && await radio(page, 'frame', 'circle').isChecked() && await radio(page, 'artwork', 'apple').isChecked())
+  check('gallery link is cleared so a reload restores the draft', !page.url().includes('sample='))
+  await page.getByText('Materials', { exact: true }).click()
   check('preset sliders display their effective values', await page.locator('[name=metalRoughness]').inputValue() === '0.24' && await page.locator('[name=enamelClearcoat]').inputValue() === '1')
-  await page.locator('[name=metal]').selectOption('brushed-gold')
-  await page.waitForFunction(() => !document.querySelector('#copy').disabled)
+  await choose(page, 'Metal', 'Brushed gold')
   check('selecting a preset updates its dependent controls', await page.locator('[name=metalBrushed]').inputValue() === '0.7')
   await page.locator('[name=metalBrushed]').fill('0')
-  await page.waitForFunction(() => document.querySelector('#code').textContent.includes('"brushed": 0'))
-  check('explicit zero overrides survive code generation', await page.locator('#code').textContent().then((code) => code.includes('"brushed": 0')))
+  await page.getByRole('button', { name: 'Get code' }).click()
+  await page.getByRole('tab', { name: 'JavaScript' }).click()
+  check('explicit zero overrides survive code generation', (await page.locator('#code').textContent()).includes('"brushed": 0'))
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Restore metal brushed to preset' }).click()
-  await page.waitForFunction(() => !document.querySelector('#copy').disabled)
+  await page.getByRole('button', { name: 'Get code' }).click()
   check('individual preset reset removes the override', await page.locator('[name=metalBrushed]').inputValue() === '0.7' && !(await page.locator('#code').textContent()).includes('"brushed":'))
+  await page.keyboard.press('Escape')
+  check('code dialog closes with Escape', await page.locator('dialog').evaluate((dialog) => !dialog.open))
+
+  // Frame options sit under the frame picker and reach the preview and the code.
+  const previewSignature = () => page.locator('#hero canvas').evaluate((canvas) => canvas.toDataURL())
+  const before = await previewSignature()
+  await page.locator('[name=framePadding]').fill('0.4')
+  await page.waitForTimeout(600)
+  check('artwork inset changes the preview', await previewSignature() !== before)
+  await page.getByRole('button', { name: 'Get code' }).click()
+  await page.getByRole('tab', { name: 'React', exact: true }).click()
+  check('artwork inset is written into the frame options', /"frame": \{\s+"shape": "circle",\s+"padding": 0.4\s+\}/.test(await page.locator('#code').textContent()))
+  await page.keyboard.press('Escape')
+  await choose(page, 'Frame', 'No frame')
+  check('frame options hide without a frame', await page.locator('[name=framePadding]').count() === 0 && await page.locator('[name=innerRing]').count() === 0)
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  check('undo restores the frame and its inset', await radio(page, 'frame', 'circle').isChecked() && await page.locator('[name=framePadding]').inputValue() === '0.22')
 
   await page.locator('#svg-file').setInputFiles({ name: 'triangle.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(artwork) })
-  await page.waitForFunction(() => !document.querySelector('#copy').disabled && document.querySelector('[name=sample]').value === 'custom')
+  await page.waitForFunction(() => document.querySelector('input[name=artwork][value=custom]')?.checked && !document.querySelector('#png').disabled)
   check('file import selects custom artwork', await page.locator('[name=custom]').inputValue() === artwork)
+  check('imported file name labels the preview', await page.locator('.stage-name').textContent() === 'triangle.svg')
   const codeByFormat = {}
-  for (const format of ['react', 'vue', 'element', 'html', 'vanilla']) {
-    await page.locator('#code-format').selectOption(format)
+  await page.getByRole('button', { name: 'Get code' }).click()
+  for (const [format, tab] of Object.entries(codeFormats)) {
+    await page.getByRole('tab', { name: tab, exact: true }).click()
     const code = await page.locator('#code').textContent()
     codeByFormat[format] = code
     check(`${format} code contains the actual artwork`, code.includes('M50 5 95 90H5z') && !code.includes('<svg …>'))
+    if (format === 'html') check('plain HTML needs no install step', await page.getByText(/^No install needed/).isVisible())
     if (format === 'react') await transform(code, { loader: 'tsx' })
     else if (format === 'vue') {
       const { descriptor, errors: parseErrors } = parse(code)
@@ -75,6 +107,7 @@ try {
   await page.getByRole('button', { name: 'Copy code', exact: true }).click()
   await page.waitForFunction(() => document.querySelector('#action-status').textContent.startsWith('Code copied'))
   check('clipboard matches the selected framework code', await page.evaluate(() => navigator.clipboard.readText()) === codeByFormat.vanilla)
+  await page.keyboard.press('Escape')
 
   // Exercise the generated recipe against the distributable in production mode.
   if (built) {
@@ -82,10 +115,10 @@ try {
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
   }
   const generatedWorks = await page.evaluate(async ({ snippet, source }) => {
-    const { MetallicBadge } = window.StudioTestLibrary ?? await import('/@fs' + source + '/../src/index.ts')
+    const { Badgecraft } = window.StudioTestLibrary ?? await import('/@fs' + source + '/../src/index.ts')
     const settings = new Function(snippet.slice(snippet.indexOf('const options'), snippet.indexOf('// HTML:')) + '\nreturn {...options, svg}')()
     const host = document.createElement('div'); host.style.cssText = 'width:240px;height:240px'; document.body.append(host)
-    const badge = new MetallicBadge(host, settings)
+    const badge = new Badgecraft(host, settings)
     try {
       await badge.ready
       const data = badge.canvas.getContext('2d').getImageData(0, 0, badge.canvas.width, badge.canvas.height).data
@@ -97,26 +130,39 @@ try {
   if (built) {
     const embed = await context.newPage()
     // Resolve the generated CDN snippet to the release files before publication.
-    await embed.route('https://cdn.jsdelivr.net/npm/metallic-badge@*/dist/*.js', async (route) => {
+    await embed.route('https://cdn.jsdelivr.net/npm/badgecraft@*/dist/*.js', async (route) => {
       const name = new URL(route.request().url()).pathname.split('/').pop()
       await route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(`../dist/${name}`, import.meta.url)) })
     })
     await embed.setContent(codeByFormat.html)
-    await embed.locator('metallic-badge canvas').waitFor()
-    await embed.evaluate(() => document.querySelector('metallic-badge').ready)
-    check('copied plain HTML renders without npm or build tools', await embed.locator('metallic-badge canvas').evaluate((canvas) => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((v, i) => i % 4 === 3 && v > 200)))
+    await embed.locator('badge-craft canvas').waitFor()
+    await embed.evaluate(() => document.querySelector('badge-craft').ready)
+    check('copied plain HTML renders without npm or build tools', await embed.locator('badge-craft canvas').evaluate((canvas) => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((v, i) => i % 4 === 3 && v > 200)))
     await embed.close()
   }
 
+  // Undo and redo.
+  await choose(page, 'Metal', 'Copper')
+  await page.locator('body').click({ position: { x: 5, y: 300 } })
+  await page.keyboard.press('ControlOrMeta+z')
+  check('undo restores the previous finish', await radio(page, 'metal', 'brushed-gold').isChecked())
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  check('redo reapplies it', await radio(page, 'metal', 'copper').isChecked())
+  await page.keyboard.press('ControlOrMeta+z')
+
   // Saving and recovery after invalid edits.
-  await page.reload(); await page.waitForFunction(() => window.__ready)
-  check('reload restores imported artwork and material settings', await page.locator('[name=custom]').inputValue() === artwork && await page.locator('[name=metal]').inputValue() === 'brushed-gold')
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('reload restores imported artwork and material settings', await page.locator('[name=custom]').inputValue() === artwork && await radio(page, 'metal', 'brushed-gold').isChecked())
   const previousPreview = await page.locator('#hero canvas').evaluate((canvas) => canvas.toDataURL())
+  await page.getByText('Edit SVG code').click()
   await page.locator('[name=custom]').fill('<svg><broken>')
   await page.locator('#artwork-error').waitFor({ state: 'visible' })
-  check('invalid SVG gives a visible error and disables actions', await page.locator('#copy').isDisabled() && await page.locator('#png').isDisabled())
+  check('invalid SVG gives a visible error and disables actions', await page.getByRole('button', { name: 'Get code' }).isDisabled() && await page.locator('#png').isDisabled())
+  await page.waitForTimeout(300)
   check('invalid SVG preserves the last rendered badge', previousPreview === await page.locator('#hero canvas').evaluate((canvas) => canvas.toDataURL()))
-  await page.reload(); await page.waitForFunction(() => window.__ready)
+  await saved(page)
+  await page.reload(); await ready(page)
   check('invalid input does not overwrite the saved draft', await page.locator('[name=custom]').inputValue() === artwork)
   await page.locator('#svg-file').setInputFiles({ name: 'not-art.txt', mimeType: 'text/plain', buffer: Buffer.from('no') })
   await page.locator('#artwork-error').waitFor({ state: 'visible' })
@@ -125,8 +171,8 @@ try {
   await page.waitForFunction(() => document.querySelector('#artwork-error').textContent.includes('1 MB'))
   check('oversized artwork is rejected before reading', await page.locator('#png').isDisabled())
   await page.locator('#svg-file').setInputFiles({ name: 'valid.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(artwork) })
-  await page.waitForFunction(() => !document.querySelector('#png').disabled)
-  check('valid import recovers after errors', await page.locator('#artwork-error').isHidden())
+  await exportEnabled(page)
+  check('valid import recovers after errors', await page.locator('#artwork-error').count() === 0)
 
   for (const size of [512, 1024, 2048]) {
     await page.locator('#export-size').selectOption(String(size))
@@ -135,34 +181,38 @@ try {
     const download = await downloadPromise
     const bytes = await readFile(await download.path())
     check(`${size}px export has exact PNG dimensions`, bytes.readUInt32BE(16) === size && bytes.readUInt32BE(20) === size)
-    await page.waitForFunction(() => !document.querySelector('#png').disabled)
+    await exportEnabled(page)
   }
 
-  await page.getByRole('button', { name: 'Reset all', exact: true }).click()
-  await page.waitForFunction(() => !document.querySelector('#copy').disabled)
-  check('reset restores default recipe and clears imported artwork', await page.locator('[name=sample]').inputValue() === 'rainbow' && await page.locator('[name=custom]').inputValue() === '' && await page.locator('[name=metal]').inputValue() === 'gold')
-  await page.reload(); await page.waitForFunction(() => window.__ready)
-  await page.screenshot({ path: `${artifactDir}/studio.png`, fullPage: true })
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  check('reset restores the default recipe', await radio(page, 'artwork', 'google').isChecked() && await radio(page, 'metal', 'gold').isChecked())
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  check('reset can be undone from its notice', await radio(page, 'artwork', 'custom').isChecked() && await page.locator('[name=custom]').inputValue() === artwork)
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('reset clears imported artwork after reload', await page.locator('[name=custom]').count() === 1 && await page.locator('[name=custom]').inputValue() === '' && await radio(page, 'artwork', 'google').isChecked())
+  await page.screenshot({ path: `${artifactDir}/studio.png` })
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.reload(); await page.waitForFunction(() => window.__ready)
+  await page.reload(); await ready(page)
   check('mobile Studio has no horizontal overflow', await page.evaluate(() => document.documentElement.scrollWidth === innerWidth))
-  check('mobile code starts collapsed', !await page.locator('.code-panel').evaluate((details) => details.open))
+  check('mobile Studio keeps export one tap away', await page.locator('#png').isVisible())
   await page.screenshot({ path: `${artifactDir}/mobile.png`, fullPage: true })
-  await page.goto(`${base}/index.html`); await page.waitForFunction(() => window.__ready)
-  check('mobile gallery has no horizontal overflow', await page.evaluate(() => document.documentElement.scrollWidth === innerWidth))
+  await page.goto(`${base}/index.html`); await ready(page)
+  check('mobile landing page has no horizontal overflow', await page.evaluate(() => document.documentElement.scrollWidth === innerWidth))
 
   const storagePage = await context.newPage()
   await storagePage.addInitScript(() => {
     Storage.prototype.getItem = () => { throw new Error('Storage disabled') }
     Storage.prototype.setItem = () => { throw new Error('Storage disabled') }
   })
-  await storagePage.goto(`${base}/studio.html`); await storagePage.waitForFunction(() => window.__ready)
-  check('Studio works when local storage is blocked', await storagePage.locator('#copy').isEnabled())
+  await storagePage.goto(`${base}/studio.html`); await ready(storagePage)
+  check('Studio works when local storage is blocked', await storagePage.locator('#png').isEnabled())
   await storagePage.close()
   if (built) {
     for (const demo of ['react', 'vue', 'element']) {
       await page.goto(`${base}/${demo}.html`)
-      await page.waitForFunction(() => window.__ready)
+      await ready(page)
       check(`production ${demo} demo renders three badges under a subdirectory`, await page.locator('canvas').count() === 3 && await page.locator('canvas').evaluateAll((canvases) => canvases.every((canvas) => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((v, i) => i % 4 === 3 && v > 200))))
     }
   }

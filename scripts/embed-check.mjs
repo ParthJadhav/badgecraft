@@ -14,7 +14,7 @@ export async function checkEmbeds(packageRoot) {
       const path = new URL(route.request().url()).pathname
       if (path === '/') return route.fulfill({ contentType: 'text/html', body: `
         <div id="vanilla" style="width:200px;height:200px"></div>
-        <metallic-badge id="element" style="width:200px;height:200px" alt="Star"></metallic-badge>
+        <badge-craft id="element" style="width:200px;height:200px" alt="Star"></badge-craft>
         <script type="module">
           import { createBadge } from './dist/index.js';
           import './dist/element.js';

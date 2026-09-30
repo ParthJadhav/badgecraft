@@ -1,5 +1,5 @@
 /**
- * Public option types for metallic-badge.
+ * Public option types for badgecraft.
  *
  * Sizes that are "fractions of the badge" are relative to the badge's square
  * bounding box (1 = full width of the badge).
@@ -222,7 +222,7 @@ export interface BadgeOptions {
    */
   pose?: { pitch?: number; yaw?: number; roll?: number }
   idle?: IdleAnimation
-  /** Render the flat "not yet earned" outline instead of the metal badge. */
+  /** Render the flat "not yet earned" outline instead of the rendered badge. */
   locked?: boolean
   lockedColor?: string
   /** Opacity of the soft drop shadow (0 disables, default 0.35). */
@@ -236,7 +236,7 @@ export interface BadgeOptions {
   onError?: (error: Error) => void
 }
 
-export interface MetallicBadgeHandle {
+export interface BadgecraftHandle {
   /** Spin the badge around its vertical axis. */
   spin(turns?: number): void
   /** Sweep a highlight across the badge once. */

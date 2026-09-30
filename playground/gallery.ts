@@ -1,9 +1,9 @@
-import { MetallicBadge } from 'metallic-badge'
-import { samples } from './samples'
+import { Badgecraft } from 'badgecraft'
+import { samples } from './fixtures/samples'
 
 declare global {
   interface Window {
-    __badges: MetallicBadge[]
+    __badges: Badgecraft[]
     __ready: boolean
   }
 }
@@ -32,16 +32,11 @@ for (const sample of list) {
   const sub = document.createElement('div')
   sub.className = 'sub'
   sub.textContent = sample.sub
-  const edit = document.createElement('a')
-  edit.className = 'edit-badge'
-  edit.href = `./studio.html?sample=${encodeURIComponent(sample.id)}`
-  edit.textContent = 'Open in Studio ↗'
-  edit.setAttribute('aria-label', `Open ${sample.title} in Studio`)
-  card.append(host, title, sub, edit)
+  card.append(host, title, sub)
   grid.appendChild(card)
 
   const overrides = params.get('opts') ? JSON.parse(params.get('opts')!) : {}
-  const badge = new MetallicBadge(host, {
+  const badge = new Badgecraft(host, {
     ...sample.options,
     ...overrides,
     onError: (e) => console.error(`[${sample.id}]`, e),

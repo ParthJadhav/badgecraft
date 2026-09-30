@@ -3,9 +3,9 @@
 ## Interactive web Studio
 
 ```sh
-npx metallic-badge studio
-npx metallic-badge studio --open
-npx metallic-badge studio --port 8080
+npx badgecraft studio
+npx badgecraft studio --open
+npx badgecraft studio --port 8080
 ```
 
 Open the printed URL to upload, drop, or paste an SVG, adjust materials and
@@ -16,7 +16,7 @@ Chrome; you can also open the URL yourself in a WebGL2-capable browser. Node.js
 The app is bundled in the package and works offline after installation. SVGs
 are read by the browser; the local server never receives them or serves your
 working directory. Valid drafts are saved in that browser's local storage.
-The hosted version is at https://parthjadhav.github.io/metallic-badge/studio.html.
+The hosted version is at https://parthjadhav.github.io/badgecraft/studio.html.
 
 The server listens on `127.0.0.1`, port 5199. If the default is occupied, it picks
 an available port and prints the URL. An explicitly requested occupied port
@@ -29,7 +29,7 @@ For WebP/JPEG or automation, use image conversion below.
 
 ## Image conversion
 
-The CLI turns a self-contained SVG into a static metallic image with the same
+The CLI turns a self-contained SVG into a static badge image with the same
 WebGL2 renderer as the browser library. It runs locally; it does not upload
 artwork or fetch remote assets.
 
@@ -41,11 +41,11 @@ use the visitor's WebGL2 browser and do not need a local Chrome installation.
 
 ```sh
 # Run without a global installation
-npx metallic-badge icon.svg --output badge.png
+npx badgecraft icon.svg --output badge.png
 
 # Or install globally
-npm install -g metallic-badge
-metallic-badge icon.svg --output badge.png
+npm install -g badgecraft
+badgecraft icon.svg --output badge.png
 ```
 
 `playwright-core` controls your installed Chrome; installing this package does
@@ -55,7 +55,7 @@ libraries too. `npx playwright-core install chrome` is an alternative Chrome
 installer and may need administrator access.
 
 If Chrome is in a nonstandard location, pass `--chrome-path /path/to/chrome` or
-set `METALLIC_BADGE_CHROME_PATH`. Chrome runs headlessly with software WebGL, so
+set `BADGECRAFT_CHROME_PATH`. Chrome runs headlessly with software WebGL, so
 no display server or dedicated GPU is needed. In containers where Chrome's
 sandbox cannot run, configure the container for Chrome sandboxing or explicitly
 pass `--no-sandbox`. Sandbox disabling is never the default.
@@ -63,24 +63,24 @@ pass `--no-sandbox`. Sandbox disabling is never the default.
 ## Examples
 
 ```sh
-# Creates icon.metallic.png next to the SVG
-metallic-badge icon.svg
+# Creates icon.badge.png next to the SVG
+badgecraft icon.svg
 
 # A silver badge on a hexagonal backplate
-metallic-badge icon.svg -o silver.png --metal silver --frame hexagon --size 1024
+badgecraft icon.svg -o silver.png --metal silver --frame hexagon --size 1024
 
 # Copper under warm lighting
-metallic-badge icon.svg -o copper.webp --metal copper --environment sunset
+badgecraft icon.svg -o copper.webp --metal copper --environment sunset
 
 # Opaque JPEG with a custom background and camera pose
-metallic-badge icon.svg -o badge.jpg --background '#17191e' --yaw=-18 --pitch=-10
+badgecraft icon.svg -o badge.jpg --background '#17191e' --yaw=-18 --pitch=-10
 
 # Pipe SVG in, pipe PNG out (diagnostics go to stderr)
-cat icon.svg | metallic-badge - --output - > badge.png
+cat icon.svg | badgecraft - --output - > badge.png
 
 # Discover all 23 materials or view all options
-metallic-badge --list-presets
-metallic-badge --help
+badgecraft --list-presets
+badgecraft --help
 ```
 
 Use `--flag=-10` for negative numeric values. Values with spaces must be quoted.
@@ -119,7 +119,7 @@ silently exporting the original flat SVG.
 
 ```js
 import { readFile, writeFile } from 'node:fs/promises'
-import { renderBadge } from 'metallic-badge/node'
+import { renderBadge } from 'badgecraft/node'
 
 const svg = await readFile('icon.svg', 'utf8')
 const image = await renderBadge(svg, {
@@ -138,8 +138,8 @@ await writeFile('badge.png', image)
 includes the library's static badge options, plus `size`, `format`, `background`,
 `imageQuality`, `timeout`, `executablePath`, and `sandbox`. The SVG argument must
 be markup, not a URL. The Node entry is ESM; CommonJS callers can use
-`await import('metallic-badge/node')`. Import only the browser entry in frontend
-bundles; Chrome and Node code are isolated in `metallic-badge/node`.
+`await import('badgecraft/node')`. Import only the browser entry in frontend
+bundles; Chrome and Node code are isolated in `badgecraft/node`.
 
 Each call creates and closes an isolated Chrome process. For a batch, process
 files sequentially or keep concurrency low to bound memory use. `timeout`

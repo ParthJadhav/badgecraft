@@ -11,10 +11,10 @@ export default defineConfig({
   plugins: [react(), vue()],
   resolve: {
     alias: [
-      { find: /^metallic-badge\/react$/, replacement: src('react/index.tsx') },
-      { find: /^metallic-badge\/vue$/, replacement: src('vue/index.ts') },
-      { find: /^metallic-badge\/element$/, replacement: src('element/index.ts') },
-      { find: /^metallic-badge$/, replacement: src('index.ts') },
+      { find: /^badgecraft\/react$/, replacement: src('react/index.tsx') },
+      { find: /^badgecraft\/vue$/, replacement: src('vue/index.ts') },
+      { find: /^badgecraft\/element$/, replacement: src('element/index.ts') },
+      { find: /^badgecraft$/, replacement: src('index.ts') },
     ],
   },
   build: {

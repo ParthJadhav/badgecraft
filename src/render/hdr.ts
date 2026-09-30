@@ -5,24 +5,24 @@ export function decodeHdr(buffer: ArrayBuffer): { width: number; height: number;
   const readLine = () => {
     let s = ''
     while (pos < bytes.length && bytes[pos] !== 0x0a) s += String.fromCharCode(bytes[pos++])
-    if (pos >= bytes.length) throw new Error('metallic-badge: truncated HDR header')
+    if (pos >= bytes.length) throw new Error('badgecraft: truncated HDR header')
     pos++
     return s.replace(/\r$/, '')
   }
   const magic = readLine()
-  if (!magic.startsWith('#?')) throw new Error('metallic-badge: not a Radiance HDR file')
+  if (!magic.startsWith('#?')) throw new Error('badgecraft: not a Radiance HDR file')
   let line = readLine()
   while (line.length > 0) line = readLine()
   const size = readLine().match(/-Y\s+(\d+)\s+\+X\s+(\d+)/)
-  if (!size) throw new Error('metallic-badge: unsupported HDR orientation')
+  if (!size) throw new Error('badgecraft: unsupported HDR orientation')
   const height = Number(size[1])
   const width = Number(size[2])
   // Bound allocations before trusting dimensions from an external file.
   if (width < 1 || height < 1 || width * height > 16_777_216) {
-    throw new Error('metallic-badge: invalid or oversized HDR dimensions')
+    throw new Error('badgecraft: invalid or oversized HDR dimensions')
   }
   const requireBytes = (count: number) => {
-    if (pos + count > bytes.length) throw new Error('metallic-badge: truncated HDR pixels')
+    if (pos + count > bytes.length) throw new Error('badgecraft: truncated HDR pixels')
   }
   const rgbe = new Uint8Array(width * height * 4)
   const scan = new Uint8Array(width * 4)
@@ -38,7 +38,7 @@ export function decodeHdr(buffer: ArrayBuffer): { width: number; height: number;
       continue
     }
     if ((bytes[pos + 2] << 8 | bytes[pos + 3]) !== width) {
-      throw new Error('metallic-badge: HDR scanline width mismatch')
+      throw new Error('badgecraft: HDR scanline width mismatch')
     }
     pos += 4
     for (let c = 0; c < 4; c++) {
@@ -47,7 +47,7 @@ export function decodeHdr(buffer: ArrayBuffer): { width: number; height: number;
         requireBytes(1)
         let count = bytes[pos++]
         const length = count > 128 ? count - 128 : count
-        if (length === 0 || x + length > width) throw new Error('metallic-badge: invalid HDR run length')
+        if (length === 0 || x + length > width) throw new Error('badgecraft: invalid HDR run length')
         requireBytes(count > 128 ? 1 : length)
         if (count > 128) {
           count -= 128

@@ -1,6 +1,6 @@
-# Releasing metallic-badge
+# Releasing badgecraft
 
-Source repository: https://github.com/ParthJadhav/metallic-badge (private).
+Source repository: https://github.com/ParthJadhav/badgecraft (private).
 The npm package is public so anyone can install it. Its tarball necessarily
 contains the distributed renderer, CLI, types, README, license, and source maps;
 the private repository does not make the published JavaScript confidential.
@@ -11,15 +11,15 @@ the private repository does not make the published JavaScript confidential.
 2. Run `pnpm install --frozen-lockfile`, `npm run verify`, and
    `npm run test:tarball`. The last command installs the tarball in a clean
    temporary project, tests imports, types and an actual Chrome export, and saves
-   the tested artifact in `artifacts/release/metallic-badge-0.1.0.tgz`.
+   the tested artifact in `artifacts/release/badgecraft-0.1.0.tgz`.
 3. Run `npm login --registry=https://registry.npmjs.org` and complete the browser
    login and any two-factor prompt personally.
 4. Publish the exact tested artifact:
-   `npm publish artifacts/release/metallic-badge-0.1.0.tgz --access public`.
+   `npm publish artifacts/release/badgecraft-0.1.0.tgz --access public`.
    Complete any npm two-factor prompt. If npm denies the name, choose an available
    package name, update imports/tests/docs consistently, and rebuild/retest.
-5. Check `npm view metallic-badge version` and run
-   `npx metallic-badge@0.1.0 --help` from outside the checkout.
+5. Check `npm view badgecraft version` and run
+   `npx badgecraft@0.1.0 --help` from outside the checkout.
 
 Do not create an npm access token or commit credentials for the workflow.
 
@@ -31,7 +31,7 @@ GitHub Actions trusted publisher with these exact values:
 | Field | Value |
 | --- | --- |
 | Organization or user | `ParthJadhav` |
-| Repository | `metallic-badge` |
+| Repository | `badgecraft` |
 | Workflow filename | `publish.yml` |
 | Environment | Leave blank |
 | Allowed actions | Allow direct `npm publish` |
@@ -77,7 +77,7 @@ local artifacts. Never add `.npmrc` credentials to the package or repository.
 ## Hosted web Studio
 
 GitHub Pages is configured to use Actions. The private source stays private;
-only `dist/studio` is deployed to https://parthjadhav.github.io/metallic-badge/.
+only `dist/studio` is deployed to https://parthjadhav.github.io/badgecraft/.
 `.github/workflows/pages.yml` deploys each published release, or can be run
 manually with `gh workflow run pages.yml --ref v<version>`. Release npm and the
 website together so version-pinned CDN snippets resolve to the matching package.

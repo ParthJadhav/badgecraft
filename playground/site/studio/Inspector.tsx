@@ -1,0 +1,283 @@
+import { framePaths, type FrameShape, type MaterialPreset } from 'badgecraft'
+import { useId, useMemo, useRef } from 'react'
+import { artworks, type ArtworkId, type ArtworkLibrary } from '../shared/artwork'
+import { accentChoices, baseChoices, enamelChoices, environmentChoices, environmentSwatch, frameChoices, label, metalChoices, swatch, withCurrent } from '../shared/finishes'
+import { PasteIcon, UploadIcon } from '../shared/icons'
+import { ColorField, Disclosure, Range, Segmented, Swatches, Switch } from './controls'
+import { choosePreset, effectiveValue, isCustomized, presetKeys, ranges, type PresetKey, type RangeField, type StudioState } from './model'
+
+export type Edit = (patch: Partial<StudioState>, key: string) => void
+
+interface InspectorProps {
+  state: StudioState
+  library: ArtworkLibrary
+  error: string | null
+  edit: Edit
+  onFile: (file: File | undefined) => void
+}
+
+export function Inspector({ state, library, error, edit, onFile }: InspectorProps) {
+  return (
+    <div className="inspector-scroll">
+      <section className="step" aria-labelledby="step-artwork">
+        <StepHeading id="step-artwork" index={1} title="Artwork" detail="Pick an example or bring your own SVG." />
+        <ArtworkPicker state={state} library={library} error={error} edit={edit} onFile={onFile} />
+      </section>
+      <section className="step" aria-labelledby="step-finish">
+        <StepHeading id="step-finish" index={2} title="Finish" detail="Choose the metals and the frame." />
+        <FinishControls state={state} edit={edit} />
+      </section>
+      <section className="step step-advanced" aria-labelledby="step-refine">
+        <StepHeading id="step-refine" index={3} title="Fine-tune" detail="Optional. Every change is live and undoable." />
+        <MaterialDetails state={state} edit={edit} />
+        <ShapeDetails state={state} edit={edit} />
+        <LightingDetails state={state} edit={edit} />
+        <MotionDetails state={state} edit={edit} />
+      </section>
+    </div>
+  )
+}
+
+function StepHeading({ id, index, title, detail }: { id: string; index: number; title: string; detail: string }) {
+  return (
+    <header className="step-head">
+      <span className="step-index" aria-hidden="true">{index}</span>
+      <div>
+        <h2 id={id}>{title}</h2>
+        <p>{detail}</p>
+      </div>
+    </header>
+  )
+}
+
+const svgDataUrl = (source: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`
+
+function ArtworkPicker({ state, library, error, edit, onFile }: InspectorProps) {
+  const fileInput = useRef<HTMLInputElement>(null)
+  const pasteId = useId()
+  const customPreview = useMemo(() => (state.custom && !error ? svgDataUrl(state.custom) : null), [state.custom, error])
+  const choose = (artwork: ArtworkId | 'custom') => edit({ artwork }, 'artwork')
+  return (
+    <>
+      <fieldset className="artwork-grid">
+        <legend className="sr-only">Artwork</legend>
+        {artworks.map((artwork) => (
+          <label key={artwork.id} className="artwork-tile" title={artwork.title}>
+            <input type="radio" name="artwork" value={artwork.id} checked={state.artwork === artwork.id} onChange={() => choose(artwork.id)} className="choice-input" disabled={!library[artwork.id]} />
+            <img src={artwork.url} alt="" width="40" height="40" loading="lazy" decoding="async" />
+            <span className="sr-only">{artwork.title}</span>
+          </label>
+        ))}
+        {state.custom ? (
+          <label className="artwork-tile artwork-custom" title={state.customName || 'Your SVG'}>
+            <input type="radio" name="artwork" value="custom" checked={state.artwork === 'custom'} onChange={() => choose('custom')} className="choice-input" />
+            {customPreview ? <img src={customPreview} alt="" width="40" height="40" /> : <span className="artwork-custom-mark" aria-hidden="true">SVG</span>}
+            <span className="sr-only">Your SVG</span>
+          </label>
+        ) : null}
+      </fieldset>
+      <div className="artwork-actions">
+        <button type="button" className="btn artwork-upload" onClick={() => fileInput.current?.click()}>
+          <UploadIcon /> Upload SVG
+        </button>
+        <span className="artwork-drop-hint">or drop it anywhere</span>
+        <input
+          ref={fileInput}
+          id="svg-file"
+          type="file"
+          accept=".svg,image/svg+xml"
+          className="sr-only"
+          tabIndex={-1}
+          aria-label="Upload SVG file"
+          onChange={(event) => {
+            onFile(event.currentTarget.files?.[0])
+            event.currentTarget.value = ''
+          }}
+        />
+      </div>
+      {error && <p className="field-error" role="alert" id="artwork-error">{error}{state.artwork === 'custom' ? ' Your last good preview is still shown.' : ''}</p>}
+      <details className="paste">
+        <summary><PasteIcon width={14} height={14} /> {state.artwork === 'custom' ? 'Edit SVG code' : 'Paste SVG code'}</summary>
+        <label htmlFor={pasteId} className="sr-only">SVG source</label>
+        <textarea
+          id={pasteId}
+          name="custom"
+          value={state.custom}
+          spellCheck={false}
+          placeholder={'<svg viewBox="0 0 24 24">…</svg>'}
+          aria-invalid={state.artwork === 'custom' && error ? true : undefined}
+          aria-describedby={error ? 'artwork-error' : undefined}
+          onChange={(event) => edit({ custom: event.currentTarget.value, artwork: 'custom', customName: 'Pasted SVG' }, 'custom')}
+        />
+      </details>
+    </>
+  )
+}
+
+const frameIcon = (shape: FrameShape | 'none') =>
+  shape === 'none' ? (
+    <svg width="20" height="20" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="40" fill="none" stroke="currentColor" strokeWidth="7" strokeDasharray="10 12" /></svg>
+  ) : (
+    <svg width="20" height="20" viewBox="0 0 100 100" aria-hidden="true"><path d={framePaths[shape]} fill="currentColor" /></svg>
+  )
+
+const materialChoices = (names: MaterialPreset[]) => names.map((name) => ({ value: name, label: label(name), swatch: swatch(name) }))
+const customNote = <span className="control-note"> · customized</span>
+
+function FinishControls({ state, edit }: { state: StudioState; edit: Edit }) {
+  const baseColor = String(effectiveValue(state, 'baseColor'))
+  return (
+    <div className="stack">
+      <Swatches name="metal" label="Metal" value={state.metal} choices={materialChoices(withCurrent(metalChoices, state.metal))} onChange={(preset) => edit(choosePreset('metal', preset), 'metal')} note={isCustomized(state, 'metal') ? customNote : null} />
+      <Swatches name="enamel" label="Enamel" value={state.enamel} choices={materialChoices(withCurrent(enamelChoices, state.enamel))} onChange={(preset) => edit(choosePreset('enamel', preset), 'enamel')} note={isCustomized(state, 'enamel') ? customNote : null} />
+      <div className="base-row">
+        <Swatches name="base" label="Backplate" value={state.base} choices={materialChoices(withCurrent(baseChoices, state.base))} onChange={(preset) => edit(choosePreset('base', preset), 'base')} />
+        <label className="color-well" title="Custom backplate colour">
+          <span className="sr-only">Backplate colour</span>
+          <input type="color" name="baseColor" value={baseColor} onChange={(event) => edit({ baseColor: event.currentTarget.value }, 'baseColor')} />
+        </label>
+      </div>
+      <Segmented
+        name="frame"
+        label="Frame"
+        value={state.frame}
+        choices={frameChoices.map((shape) => ({ value: shape, label: shape === 'none' ? 'No frame' : label(shape), icon: frameIcon(shape) }))}
+        onChange={(frame) => edit({ frame }, 'frame')}
+      />
+      {state.frame !== 'none' && (
+        <div className="frame-options">
+          <PlainRange field={ranges.framePadding} state={state} edit={edit} />
+          <PlainRange field={ranges.innerRing} state={state} edit={edit} />
+        </div>
+      )}
+      <Segmented
+        name="mode"
+        label="Style"
+        value={state.mode}
+        choices={[{ value: 'auto', label: 'Auto' }, { value: 'cloisonne', label: 'Enamel & wire' }, { value: 'embossed', label: 'Solid metal' }]}
+        onChange={(mode) => edit({ mode }, 'mode')}
+      />
+    </div>
+  )
+}
+
+function PresetRange({ field, state, edit }: { field: RangeField & { key: PresetKey; slot: 'metal' | 'enamel' }; state: StudioState; edit: Edit }) {
+  return (
+    <Range
+      field={field}
+      value={Number(effectiveValue(state, field.key))}
+      overridden={state[field.key] !== null}
+      onChange={(value) => edit({ [field.key]: value }, field.key)}
+      onReset={() => edit({ [field.key]: null }, `${field.key}-reset`)}
+    />
+  )
+}
+
+function PlainRange({ field, state, edit, disabled }: { field: RangeField; state: StudioState; edit: Edit; disabled?: boolean }) {
+  return <Range field={field} value={Number(state[field.key])} disabled={disabled} onChange={(value) => edit({ [field.key]: value }, field.key)} />
+}
+
+function MaterialDetails({ state, edit }: { state: StudioState; edit: Edit }) {
+  const customized = [...presetKeys.metal, ...presetKeys.enamel].filter((key) => state[key] !== null).length
+  return (
+    <Disclosure title="Materials" summary={customized ? `${customized} customized` : `${label(state.metal)} · ${label(state.enamel)}`}>
+      <ColorField name="color" label="Icon colour" hint="Fills parts of the SVG that use currentColor" value={state.color} onChange={(color) => edit({ color }, 'color')} />
+      <h3 className="group-title">{label(state.metal)} metal</h3>
+      <PresetRange field={ranges.metalRoughness} state={state} edit={edit} />
+      <PresetRange field={ranges.metalBrushed} state={state} edit={edit} />
+      <PresetRange field={ranges.metalIridescence} state={state} edit={edit} />
+      <h3 className="group-title">{label(state.enamel)} enamel</h3>
+      <PresetRange field={ranges.enamelRoughness} state={state} edit={edit} />
+      <PresetRange field={ranges.enamelClearcoat} state={state} edit={edit} />
+      <PresetRange field={ranges.enamelMetalness} state={state} edit={edit} />
+      <PresetRange field={ranges.enamelFlakes} state={state} edit={edit} />
+      <Swatches name="accent" label="Accent parts" value={state.accent} choices={materialChoices(withCurrent(accentChoices, state.accent))} onChange={(accent) => edit({ accent }, 'accent')} />
+      <p className="range-hint">Accent applies to SVG parts marked <code>data-material="accent"</code>.</p>
+    </Disclosure>
+  )
+}
+
+function ShapeDetails({ state, edit }: { state: StudioState; edit: Edit }) {
+  return (
+    <Disclosure title="Shape & depth" summary={`${label(state.profile)} wire`}>
+      <h3 className="group-title">Metal</h3>
+      <PlainRange field={ranges.depth} state={state} edit={edit} />
+      <PlainRange field={ranges.rim} state={state} edit={edit} />
+      <Range
+        field={ranges.outline}
+        value={state.outline ?? 0.012}
+        valueLabel={state.outline === null ? 'Auto' : undefined}
+        overridden={state.outline !== null}
+        onChange={(outline) => edit({ outline }, 'outline')}
+        onReset={() => edit({ outline: null }, 'outline-reset')}
+        resetLabel="Set wire width to automatic"
+      />
+      <PlainRange field={ranges.bevel} state={state} edit={edit} />
+      <Segmented
+        name="profile"
+        label="Wire profile"
+        value={state.profile}
+        choices={[{ value: 'round', label: 'Round' }, { value: 'soft', label: 'Soft' }, { value: 'chamfer', label: 'Chamfer' }]}
+        onChange={(profile) => edit({ profile }, 'profile')}
+      />
+      <h3 className="group-title">Enamel</h3>
+      <PlainRange field={ranges.floor} state={state} edit={edit} />
+      <PlainRange field={ranges.enamelLevel} state={state} edit={edit} />
+      <PlainRange field={ranges.enamelDome} state={state} edit={edit} />
+      <PlainRange field={ranges.domeWidth} state={state} edit={edit} />
+      <h3 className="group-title">Body</h3>
+      <PlainRange field={ranges.thickness} state={state} edit={edit} />
+      <PlainRange field={ranges.edge} state={state} edit={edit} />
+      <PlainRange field={ranges.smoothing} state={state} edit={edit} />
+      <PlainRange field={ranges.ao} state={state} edit={edit} />
+      <Switch name="fillHoles" label="Fill holes" hint="Put a backplate behind gaps enclosed by the artwork" checked={state.fillHoles} onChange={(fillHoles) => edit({ fillHoles }, 'fillHoles')} />
+    </Disclosure>
+  )
+}
+
+function LightingDetails({ state, edit }: { state: StudioState; edit: Edit }) {
+  return (
+    <Disclosure title="Lighting" summary={label(state.environment)}>
+      <Swatches name="environment" label="Environment" value={state.environment} choices={environmentChoices.map((name) => ({ value: name, label: label(name), swatch: environmentSwatch[name] }))} onChange={(environment) => edit({ environment }, 'environment')} />
+      <PlainRange field={ranges.environmentRotation} state={state} edit={edit} />
+      <PlainRange field={ranges.exposure} state={state} edit={edit} />
+      <PlainRange field={ranges.shadow} state={state} edit={edit} />
+      <Segmented
+        name="toneMapping"
+        label="Colour response"
+        value={state.toneMapping}
+        choices={[{ value: 'neutral', label: 'Neutral' }, { value: 'agx', label: 'Filmic' }, { value: 'aces', label: 'Punchy' }, { value: 'none', label: 'Raw' }]}
+        onChange={(toneMapping) => edit({ toneMapping }, 'toneMapping')}
+      />
+    </Disclosure>
+  )
+}
+
+function MotionDetails({ state, edit }: { state: StudioState; edit: Edit }) {
+  const summary = state.locked ? 'Locked' : state.interaction === 'drag' ? 'Drag to rotate' : state.interaction === 'tilt' ? 'Tilt on hover' : 'Static'
+  return (
+    <Disclosure title="Motion & state" summary={summary}>
+      <Segmented
+        name="interaction"
+        label="When touched"
+        value={state.interaction}
+        choices={[{ value: 'drag', label: 'Drag to rotate' }, { value: 'tilt', label: 'Tilt on hover' }, { value: 'none', label: 'Static' }]}
+        onChange={(interaction) => edit({ interaction }, 'interaction')}
+      />
+      <Segmented
+        name="idle"
+        label="At rest"
+        value={state.idle}
+        choices={[{ value: 'none', label: 'Still' }, { value: 'float', label: 'Float' }, { value: 'shine', label: 'Shine' }]}
+        onChange={(idle) => edit({ idle }, 'idle')}
+      />
+      <PlainRange field={ranges.tiltMax} state={state} edit={edit} disabled={state.interaction !== 'tilt'} />
+      <h3 className="group-title">Resting angle</h3>
+      <PlainRange field={ranges.poseYaw} state={state} edit={edit} />
+      <PlainRange field={ranges.posePitch} state={state} edit={edit} />
+      <PlainRange field={ranges.poseRoll} state={state} edit={edit} />
+      <Switch name="locked" label="Locked" hint="Show as not yet earned" checked={state.locked} onChange={(locked) => edit({ locked }, 'locked')} />
+      {state.locked && <ColorField name="lockedColor" label="Locked colour" value={state.lockedColor} onChange={(lockedColor) => edit({ lockedColor }, 'lockedColor')} />}
+    </Disclosure>
+  )
+}

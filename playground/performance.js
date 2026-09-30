@@ -1,6 +1,6 @@
 // Development-only fixture. Internal fields let us drive a deterministic pose
 // without pointer delivery, scheduler spring timing, or visibility affecting it.
-import { MetallicBadge } from '../src/index.ts'
+import { Badgecraft } from '../src/index.ts'
 import { Renderer } from '../src/render/renderer.ts'
 import { samples } from './samples.ts'
 
@@ -148,7 +148,7 @@ export async function setup({ count, size }) {
     grid.appendChild(host)
     return host
   })
-  badges = hosts.map((host, i) => new MetallicBadge(host, { ...samples[i % samples.length].options }))
+  badges = hosts.map((host, i) => new Badgecraft(host, { ...samples[i % samples.length].options }))
   await Promise.all(badges.map(b => b.ready))
   const readyMs = performance.now() - start
   const renderer = badges[0].renderer

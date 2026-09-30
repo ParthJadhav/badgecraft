@@ -1,5 +1,5 @@
 // Edge cases exercised by scripts/browser-check.mjs.
-import { MetallicBadge, type BadgeOptions } from 'metallic-badge'
+import { Badgecraft, type BadgeOptions } from 'badgecraft'
 
 const svgElement = new DOMParser().parseFromString(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#0af"/></svg>',
@@ -25,20 +25,20 @@ const cases: Record<string, Omit<BadgeOptions, 'onReady' | 'onError'> & { expect
   },
   dataUrl: { svg: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" fill="#0c8"/></svg>')}` },
   element: { svg: svgElement },
-  url: { svg: '/svgs/star.svg', frame: 'star' },
-  hdr: { svg: '/svgs/lightning.svg', environment: { url: '/env/studio.hdr' } },
-  materials: { svg: '/svgs/rainbow.svg', metal: 'brushed-silver', enamel: { preset: 'pearl' }, base: 'obsidian' },
-  holographic: { svg: '/svgs/trophy.svg', frame: 'octagon', metal: 'holographic', environment: 'neon' },
-  embossed: { svg: '/svgs/parks.svg', mode: 'embossed', metal: 'copper', relief: { profile: 'chamfer' } },
+  url: { svg: '/fixtures/svgs/star.svg', frame: 'star' },
+  hdr: { svg: '/fixtures/svgs/lightning.svg', environment: { url: '/env/studio.hdr' } },
+  materials: { svg: '/fixtures/svgs/rainbow.svg', metal: 'brushed-silver', enamel: { preset: 'pearl' }, base: 'obsidian' },
+  holographic: { svg: '/fixtures/svgs/trophy.svg', frame: 'octagon', metal: 'holographic', environment: 'neon' },
+  embossed: { svg: '/fixtures/svgs/parks.svg', mode: 'embossed', metal: 'copper', relief: { profile: 'chamfer' } },
   invalid: { svg: '<svg><path d="M0 0"', expectError: true },
-  missing: { svg: '/svgs/does-not-exist.svg', expectError: true },
+  missing: { svg: '/fixtures/svgs/does-not-exist.svg', expectError: true },
 }
 
 declare global {
   interface Window {
     __results: Record<string, 'ready' | string>
     __ready: boolean
-    __cases: Record<string, MetallicBadge>
+    __cases: Record<string, Badgecraft>
   }
 }
 
@@ -53,7 +53,7 @@ for (const [name, { expectError, ...options }] of Object.entries(cases)) {
   grid.appendChild(host)
   done.push(
     new Promise<void>((resolve) => {
-      window.__cases[name] = new MetallicBadge(host.firstElementChild as HTMLElement, {
+      window.__cases[name] = new Badgecraft(host.firstElementChild as HTMLElement, {
         ...options,
         onReady: () => {
           window.__results[name] = 'ready'

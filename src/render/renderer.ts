@@ -99,7 +99,7 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
     const log = gl.getShaderInfoLog(shader)
     gl.deleteShader(shader)
-    throw new Error(`metallic-badge: shader compile failed\n${log}`)
+    throw new Error(`badgecraft: shader compile failed\n${log}`)
   }
   return shader
 }
@@ -114,7 +114,7 @@ function link(gl: WebGL2RenderingContext, vs: string, fs: string): Program {
   gl.deleteShader(v)
   gl.deleteShader(f)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-    throw new Error(`metallic-badge: program link failed\n${gl.getProgramInfoLog(program)}`)
+    throw new Error(`badgecraft: program link failed\n${gl.getProgramInfoLog(program)}`)
   }
   const u: Uniforms = {}
   const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number
@@ -174,7 +174,7 @@ export class Renderer {
       stencil: false,
       preserveDrawingBuffer: false,
     })
-    if (!gl) throw new Error('metallic-badge: WebGL2 is not available')
+    if (!gl) throw new Error('badgecraft: WebGL2 is not available')
     this.gl = gl
     this.canvas.addEventListener('webglcontextlost', (e) => e.preventDefault())
     this.canvas.addEventListener('webglcontextrestored', () => {
@@ -372,7 +372,7 @@ export class Renderer {
       ? await this.loadImageEnvironment(env.spec.url, (env.spec.intensity ?? 1) / scale)
       : null
     if (gl.isContextLost() || generation !== this.generation) {
-      throw new Error('metallic-badge: environment invalidated by context loss')
+      throw new Error('badgecraft: environment invalidated by context loss')
     }
     const srcW = ENV_WIDTH * 2
     const srcH = ENV_WIDTH
@@ -495,7 +495,7 @@ export class Renderer {
     let data: Float32Array
     if (/\.hdr(\?|#|$)/i.test(url)) {
       const res = await fetch(url)
-      if (!res.ok) throw new Error(`metallic-badge: failed to load environment ${url}`)
+      if (!res.ok) throw new Error(`badgecraft: failed to load environment ${url}`)
       ;({ width, height, data } = decodeHdr(await res.arrayBuffer()))
     } else {
       const img = new Image()
@@ -538,7 +538,7 @@ export class Renderer {
     const { width, height, data } = image
     const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
     if (width > limit || height > limit) {
-      throw new Error(`metallic-badge: environment dimensions exceed the GPU texture limit (${limit}px)`)
+      throw new Error(`badgecraft: environment dimensions exceed the GPU texture limit (${limit}px)`)
     }
     // Upload at native size, then resample into the environment's base level.
     const tmp = gl.createTexture()!

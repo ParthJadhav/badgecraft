@@ -3,7 +3,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
     const img = new Image()
     img.decoding = 'async'
     img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('metallic-badge: the browser could not render the SVG'))
+    img.onerror = () => reject(new Error('badgecraft: the browser could not render the SVG'))
     img.src = url
   })
 }
@@ -20,7 +20,7 @@ export async function rasterizeSvg(svg: string, size: number, background?: strin
     canvas.width = size
     canvas.height = size
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    if (!ctx) throw new Error('metallic-badge: 2D canvas unavailable')
+    if (!ctx) throw new Error('badgecraft: 2D canvas unavailable')
     if (background) {
       ctx.fillStyle = background
       ctx.fillRect(0, 0, size, size)

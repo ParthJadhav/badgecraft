@@ -5,7 +5,7 @@ import { Renderer, type EnvHandle } from './render/renderer'
 import { schedule, unschedule, type FrameTask } from './scheduler'
 import { loadSvgSource } from './svg/load'
 import { parseSvg } from './svg/prepare'
-import type { BadgeOptions, MetallicBadgeHandle } from './types'
+import type { BadgeOptions, BadgecraftHandle } from './types'
 import { clamp } from './util'
 
 const MAX_PIXELS = 2048
@@ -37,10 +37,10 @@ const prefersReducedMotion = () =>
   typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /**
- * A metallic badge rendered into `host`. Framework wrappers (React, Vue, the
+ * A badge rendered into `host`. Framework wrappers (React, Vue, the
  * custom element) are thin layers over this class.
  */
-export class MetallicBadge implements MetallicBadgeHandle, FrameTask {
+export class Badgecraft implements BadgecraftHandle, FrameTask {
   readonly host: HTMLElement
   readonly canvas: HTMLCanvasElement
   /** Resolves once the badge has been baked and drawn; rejects if that fails. */
@@ -99,7 +99,7 @@ export class MetallicBadge implements MetallicBadgeHandle, FrameTask {
     const ctx = this.canvas.getContext('2d')
     if (!ctx) {
       this.canvas.remove()
-      throw new Error('metallic-badge: 2D canvas unavailable')
+      throw new Error('badgecraft: 2D canvas unavailable')
     }
     this.ctx = ctx
 
@@ -184,7 +184,7 @@ export class MetallicBadge implements MetallicBadgeHandle, FrameTask {
     this.destroyed = true
     this.bakeToken++
     this.envToken++
-    if (!this.isReady) this.rejectReady(new DOMException('metallic-badge: destroyed before ready', 'AbortError'))
+    if (!this.isReady) this.rejectReady(new DOMException('badgecraft: destroyed before ready', 'AbortError'))
     unschedule(this)
     this.cleanups.forEach((fn) => fn())
     if (this.maps && this.renderer) releaseMaps(this.renderer, this.maps)
@@ -581,6 +581,6 @@ export class MetallicBadge implements MetallicBadgeHandle, FrameTask {
 }
 
 /** Convenience factory. */
-export function createBadge(host: HTMLElement, options: BadgeOptions): MetallicBadge {
-  return new MetallicBadge(host, options)
+export function createBadge(host: HTMLElement, options: BadgeOptions): Badgecraft {
+  return new Badgecraft(host, options)
 }

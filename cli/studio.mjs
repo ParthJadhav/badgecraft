@@ -46,7 +46,7 @@ export async function startStudio({ port = 5199 } = {}) {
 }
 
 async function openChrome(url) {
-  const command = process.platform === 'darwin' ? 'open' : process.env.METALLIC_BADGE_CHROME_PATH || (process.platform === 'win32' ? `${process.env.PROGRAMFILES}\\Google\\Chrome\\Application\\chrome.exe` : 'google-chrome')
+  const command = process.platform === 'darwin' ? 'open' : process.env.BADGECRAFT_CHROME_PATH || process.env.METALLIC_BADGE_CHROME_PATH || (process.platform === 'win32' ? `${process.env.PROGRAMFILES}\\Google\\Chrome\\Application\\chrome.exe` : 'google-chrome')
   const args = process.platform === 'darwin' ? ['-a', 'Google Chrome', url] : [url]
   await new Promise((accept, reject) => {
     const child = spawn(command, args, { detached: true, stdio: 'ignore' })
@@ -61,9 +61,9 @@ export async function runStudio(argv) {
     port: { type: 'string', short: 'p' }, open: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   } })
   if (values.help) {
-    process.stdout.write(`metallic-badge studio — upload, customize, export, and copy embed code
+    process.stdout.write(`badgecraft studio — upload, customize, export, and copy embed code
 
-Usage: metallic-badge studio [options]
+Usage: badgecraft studio [options]
   -p, --port <number>  Local port (default: 5199; 0 chooses an available port)
       --open           Open Google Chrome
   -h, --help           Show help
@@ -82,7 +82,7 @@ Press Ctrl+C to stop the server.
     if (values.port !== undefined) throw new Error(`Port ${values.port} is in use. Choose another --port, or use --port 0.`)
     app = await startStudio({ port: 0 })
   }
-  process.stdout.write(`Metallic Badge Studio: ${app.url}/\nPress Ctrl+C to stop.\n`)
+  process.stdout.write(`Badgecraft Studio: ${app.url}/\nPress Ctrl+C to stop.\n`)
   const stop = () => {
     process.off('SIGINT', stop)
     process.off('SIGTERM', stop)

@@ -5,16 +5,16 @@ import { readFile, writeFile, mkdir, lstat, stat } from 'node:fs/promises'
 import { resolve, parse, extname, dirname } from 'node:path'
 import { renderBadge } from './render.mjs'
 
-const help = `metallic-badge — turn an SVG into a metallic image
+const help = `badgecraft — turn an SVG into a badge image
 
 Usage:
-  metallic-badge icon.svg [options]
-  metallic-badge studio [--port 5199] [--open]
-  metallic-badge icon.svg -o badge.png --metal gold --frame circle
-  cat icon.svg | metallic-badge - -o badge.webp
+  badgecraft icon.svg [options]
+  badgecraft studio [--port 5199] [--open]
+  badgecraft icon.svg -o badge.png --metal gold --frame circle
+  cat icon.svg | badgecraft - -o badge.webp
 
 Options:
-  -o, --output <path>         Output file (default: <input>.metallic.png); - for stdout
+  -o, --output <path>         Output file (default: <input>.badge.png); - for stdout
   -s, --size <pixels>         Square image size, 16–2048 (default: 1024)
   -m, --metal <preset>        Metal preset (default: gold)
       --base <preset>         Backplate material (default: onyx)
@@ -32,7 +32,7 @@ Options:
       --roll <degrees>        Roll, -180–180 (default: 0)
       --exposure <number>     Exposure, 0–16 (default: 1)
       --no-shadow             Disable the drop shadow
-      --chrome-path <path>    Google Chrome executable (or METALLIC_BADGE_CHROME_PATH)
+      --chrome-path <path>    Google Chrome executable (or BADGECRAFT_CHROME_PATH)
       --no-sandbox            Disable Chrome sandbox in restricted containers only
       --timeout <ms>          Startup/render timeout, 100–300000 (default: 60000)
   -f, --force                 Overwrite an existing output file
@@ -40,10 +40,10 @@ Options:
   -h, --help                  Show this help
   -v, --version               Show version
 
-Studio opens an interactive SVG editor locally. Run metallic-badge studio --help.
+Studio opens an interactive SVG editor locally. Run badgecraft studio --help.
 Image exports require Node.js 22+ and Google Chrome. Input must be a self-contained SVG
 (maximum 10 MiB). External resources are blocked. PNG/WebP preserve transparency.
-Metallic lighting is rasterized; the output is not an editable vector SVG.
+Lighting is rasterized; the output is not an editable vector SVG.
 `
 
 function number(value, name, lo, hi, integer = false) {
@@ -73,10 +73,10 @@ async function main() {
   if (args.version) return process.stdout.write(`${JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version}\n`)
   const { materials, framePaths, environments } = await import('../dist/index.js')
   if (args['list-presets']) return process.stdout.write(`${Object.keys(materials).join('\n')}\n`)
-  if (positionals.length !== 1) throw new Error('Provide one SVG file, or - for stdin. Run metallic-badge --help for usage.')
+  if (positionals.length !== 1) throw new Error('Provide one SVG file, or - for stdin. Run badgecraft --help for usage.')
   const input = positionals[0]
   const parsed = parse(input)
-  const output = args.output ?? (input === '-' ? 'badge.metallic.png' : resolve(parsed.dir, `${parsed.name}.metallic.png`))
+  const output = args.output ?? (input === '-' ? 'badge.png' : resolve(parsed.dir, `${parsed.name}.badge.png`))
   if (input !== '-' && output !== '-' && resolve(input) === resolve(output)) throw new Error('The output path must differ from the input SVG.')
   const extension = extname(output).slice(1).toLowerCase()
   const format = args.format ?? (output === '-' || !extension ? 'png' : extension === 'jpg' ? 'jpeg' : extension)
@@ -138,6 +138,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  process.stderr.write(`metallic-badge: ${error.message}\n`)
+  process.stderr.write(`badgecraft: ${error.message}\n`)
   process.exitCode = 1
 })

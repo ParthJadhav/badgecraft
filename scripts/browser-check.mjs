@@ -55,7 +55,7 @@ const canvasStats = (page) =>
 
 const shadowStats = (page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll('metallic-badge')].map((el) => {
+    [...document.querySelectorAll('badge-craft')].map((el) => {
       const c = el.shadowRoot.querySelector('canvas')
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
       let opaque = 0
@@ -70,7 +70,7 @@ try {
   // 1. Gallery renders every badge.
   {
     const t0 = Date.now()
-    const { page, errors } = await open('/')
+    const { page, errors } = await open('/gallery.html')
     const stats = await canvasStats(page)
     check('gallery: all badges drawn', stats.length >= 9 && stats.every((s) => s.opaque > 0.08), stats.map((s) => s.opaque.toFixed(2)).join(' '))
     check('gallery: no console errors', errors.length === 0, errors.join(' | '))
@@ -124,7 +124,7 @@ try {
     }
     check('badge settles face-forward after a drag', settled)
 
-    await page.getByRole('combobox', { name: 'Metal preset', exact: true }).selectOption('silver')
+    await page.getByRole('group', { name: /^Metal/ }).getByRole('radio', { name: 'Silver', exact: true }).check()
     await page.waitForTimeout(300)
     const silver = (await canvasStats(page))[0]
     check('changing metal preset re-renders', silver.sig !== s0.sig)
@@ -148,7 +148,8 @@ try {
     await page.getByRole('button', { name: 'lock' }).click()
     await page.waitForTimeout(300)
     const s2 = await canvasStats(page)
-    check('react: locked prop applies', s2[0].opaque < s1[0].opaque * 0.6, `${s1[0].opaque.toFixed(2)} → ${s2[0].opaque.toFixed(2)}`)
+    // Locked badges render in the flat, dark, neutral locked colour whatever the artwork's shape.
+    check('react: locked prop applies', s2[0].sig !== s1[0].sig && s2[0].r < s1[0].r * 0.6 && sat(s2[0]) < 12, `mean red ${s1[0].r.toFixed(0)} → ${s2[0].r.toFixed(0)}, saturation ${sat(s2[0]).toFixed(0)}`)
     check('react: no console errors', errors.length === 0, errors.join(' | '))
     await page.close()
   }
@@ -171,7 +172,7 @@ try {
     const { page, errors } = await open('/element.html')
     const s0 = await shadowStats(page)
     check('element: three badges drawn', s0.length === 3 && s0.every((s) => s.opaque > 0.08))
-    await page.evaluate(() => document.querySelector('metallic-badge').setAttribute('metal', 'silver'))
+    await page.evaluate(() => document.querySelector('badge-craft').setAttribute('metal', 'silver'))
     await page.waitForTimeout(400)
     const s1 = await shadowStats(page)
     check('element: attribute change applies', s1[0].r !== s0[0].r)
@@ -181,7 +182,7 @@ try {
 
   // 7. Without WebGL2 the artwork is still shown (flat fallback).
   {
-    const { page } = await open('/?only=rainbow,star', () => {
+    const { page } = await open('/gallery.html?only=rainbow,star', () => {
       const orig = HTMLCanvasElement.prototype.getContext
       HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
         return type === 'webgl2' ? null : orig.call(this, type, ...rest)
@@ -212,7 +213,7 @@ try {
       document.body.appendChild(a)
       let first = 0
       const spinner = new Badge(a, {
-        svg: '/svgs/lightning.svg',
+        svg: '/fixtures/svgs/lightning.svg',
         onReady: () => {
           first = sigOf(a.querySelector('canvas'))
           spinner.spin()
@@ -232,7 +233,7 @@ try {
       b.className = 'sized'
       wrap.appendChild(b)
       document.body.appendChild(wrap)
-      const hidden = new Badge(b, { svg: '/svgs/star.svg' })
+      const hidden = new Badge(b, { svg: '/fixtures/svgs/star.svg' })
       wrap.hidden = false
       await hidden.ready
       out.hiddenHostWidth = b.getBoundingClientRect().width
@@ -241,7 +242,7 @@ try {
       const c = document.createElement('div')
       c.style.cssText = 'width:120px;height:120px'
       document.body.appendChild(c)
-      const lit = new Badge(c, { svg: '/svgs/lightning.svg', environment: { url: '/env/studio.hdr', intensity: 1 } })
+      const lit = new Badge(c, { svg: '/fixtures/svgs/lightning.svg', environment: { url: '/env/studio.hdr', intensity: 1 } })
       await lit.ready
       const dim = sigOf(c.querySelector('canvas'))
       lit.update({ environment: { url: '/env/studio.hdr', intensity: 3 } })
@@ -270,7 +271,7 @@ try {
     await page.goto(`${base}/element.html`)
     await page.waitForFunction(() => window.__ready === true)
     const ok = await page.evaluate(async () => {
-      const el = document.createElement('metallic-badge')
+      const el = document.createElement('badge-craft')
       el.innerHTML = '<svg viewBox="0 0 10 10"><text x="1" y="8" font-size="8" fill="#fc0">A&nbsp;</text><circle cx="5" cy="5" r="4" fill="none" stroke="#fff"/></svg>'
       document.body.appendChild(el)
       return el.ready.then(() => true, (e) => e.message)
@@ -281,7 +282,7 @@ try {
 
   // 10. Without WebGL2, the fallback survives resizes.
   {
-    const { page } = await open('/?only=rainbow', () => {
+    const { page } = await open('/gallery.html?only=rainbow', () => {
       const orig = HTMLCanvasElement.prototype.getContext
       HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
         return type === 'webgl2' ? null : orig.call(this, type, ...rest)
@@ -299,7 +300,7 @@ try {
 
   // Filtering remains optional on devices without the extension.
   {
-    const { page, errors } = await open('/', () => {
+    const { page, errors } = await open('/gallery.html', () => {
       const get = WebGL2RenderingContext.prototype.getExtension
       WebGL2RenderingContext.prototype.getExtension = function (name) {
         return name === 'EXT_texture_filter_anisotropic' ? null : get.call(this, name)
@@ -338,12 +339,12 @@ try {
       }
     })
     const t0 = Date.now()
-    await page.goto(`${base}/?size=110`)
+    await page.goto(`${base}/gallery.html?size=110`)
     await page.waitForFunction(() => window.__ready === true)
     const count = await page.evaluate(async () => {
       const grid = document.getElementById('grid')
       const proto = window.__badges[0].constructor
-      const svgs = ['/svgs/rainbow.svg', '/svgs/parks.svg', '/svgs/lightning.svg', '/svgs/trophy.svg', '/svgs/heart.svg', '/svgs/planet.svg']
+      const svgs = ['/fixtures/svgs/rainbow.svg', '/fixtures/svgs/parks.svg', '/fixtures/svgs/lightning.svg', '/fixtures/svgs/trophy.svg', '/fixtures/svgs/heart.svg', '/fixtures/svgs/planet.svg']
       const all = []
       for (let i = 0; i < 48; i++) {
         const host = document.createElement('div')

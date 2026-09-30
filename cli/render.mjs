@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core'
 /** Render SVG markup with the same WebGL2 renderer used by the browser library. */
 export async function renderBadge(svg, options = {}) {
   const { size = 1024, format = 'png', background, imageQuality = 0.92,
-    timeout = 60000, executablePath = process.env.METALLIC_BADGE_CHROME_PATH,
+    timeout = 60000, executablePath = process.env.BADGECRAFT_CHROME_PATH ?? process.env.METALLIC_BADGE_CHROME_PATH,
     sandbox = true, ...badgeOptions } = options
   if (typeof svg !== 'string' || !svg.trim().startsWith('<')) throw new Error('Expected SVG markup.')
   if (Buffer.byteLength(svg) > 10 * 1024 * 1024) throw new Error('SVG exceeds the 10 MiB input limit.')
@@ -28,7 +28,7 @@ export async function renderBadge(svg, options = {}) {
       args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     })
   } catch (error) {
-    throw new Error(`Could not start Google Chrome. Install Chrome or set METALLIC_BADGE_CHROME_PATH to its executable. In a container, configure Chrome sandboxing or explicitly pass --no-sandbox.\n${error.message}`, { cause: error })
+    throw new Error(`Could not start Google Chrome. Install Chrome or set BADGECRAFT_CHROME_PATH to its executable. In a container, configure Chrome sandboxing or explicitly pass --no-sandbox.\n${error.message}`, { cause: error })
   }
   let timer
   try {
@@ -41,10 +41,10 @@ export async function renderBadge(svg, options = {}) {
       await page.setContent('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id="badge" style="width:100vw;height:100vh"></div></body></html>')
       await page.addScriptTag({ content: bundle })
       return page.evaluate(async ({ svg, badgeOptions, size, format, background, imageQuality }) => {
-        const { MetallicBadge, isSupported } = window.MetallicBadgeLibrary
+        const { Badgecraft, isSupported } = window.BadgecraftLibrary
         if (!isSupported()) throw new Error('WebGL2 is unavailable in Chrome. Enable software WebGL support; a flat SVG fallback is not an export.')
         if (background !== undefined && !CSS.supports('color', background)) throw new Error('background must be a valid CSS color.')
-        const badge = new MetallicBadge(document.getElementById('badge'), { ...badgeOptions, svg, idle: 'none', interaction: 'none' })
+        const badge = new Badgecraft(document.getElementById('badge'), { ...badgeOptions, svg, idle: 'none', interaction: 'none' })
         try {
           await badge.ready
           // toDataURL forces a synchronous draw of the settled pose.

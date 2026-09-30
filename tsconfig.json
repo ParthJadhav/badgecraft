@@ -24,16 +24,16 @@
       "node"
     ],
     "paths": {
-      "metallic-badge": [
+      "badgecraft": [
         "./src/index.ts"
       ],
-      "metallic-badge/react": [
+      "badgecraft/react": [
         "./src/react/index.tsx"
       ],
-      "metallic-badge/vue": [
+      "badgecraft/vue": [
         "./src/vue/index.ts"
       ],
-      "metallic-badge/element": [
+      "badgecraft/element": [
         "./src/element/index.ts"
       ]
     }

@@ -1,11 +1,11 @@
-export { MetallicBadge, createBadge } from './badge'
+export { Badgecraft, createBadge } from './badge'
 export { materials, resolveMaterial } from './materials'
 export { environments } from './environment'
 export { framePaths } from './svg/frames'
 export { defaults } from './options'
 export type * from './types'
 
-/** True when the browser can render metallic badges (WebGL2). */
+/** True when the browser can render badges (WebGL2). */
 export function isSupported(): boolean {
   if (typeof document === 'undefined') return false
   try {

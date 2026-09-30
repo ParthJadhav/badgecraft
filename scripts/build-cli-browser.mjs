@@ -5,7 +5,7 @@ await build({
   outfile: 'dist/cli-browser.js',
   bundle: true,
   format: 'iife',
-  globalName: 'MetallicBadgeLibrary',
+  globalName: 'BadgecraftLibrary',
   platform: 'browser',
   target: 'es2020',
   minify: true,

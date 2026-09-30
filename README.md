@@ -1,17 +1,17 @@
-# metallic-badge
+# badgecraft
 
-Turn **any SVG** into a physically based, interactive **metal and enamel badge**, like the Apple Fitness award medals. Strokes become polished metal wires, fills become glossy enamel, and the whole thing is lit by a real PBR material system: metalness, roughness, clear-coat, image-based reflections, iridescence, metallic flakes and brushed metal.
+Turn **any SVG** into a physically based, interactive **3D badge** in metal, enamel, candy paint, glitter, pearl or holographic finishes, like the Apple Fitness award medals. Strokes become polished metal wires, fills become glossy enamel, and the whole thing is lit by a real PBR material system: metalness, roughness, clear-coat, image-based reflections, iridescence, metallic flakes and brushed metal.
 
 Works with **React**, **Vue**, as a **Web Component** (Svelte, Angular, Solid, Astro, plain HTML), or from vanilla JS.
 
-**[Open the web Studio](https://parthjadhav.github.io/metallic-badge/studio.html)** · Upload an SVG, tweak its materials and lighting, then download a PNG or copy code for your site.
+**[Open the web Studio](https://parthjadhav.github.io/badgecraft/studio.html)** · Upload an SVG, tweak its materials and lighting, then download a PNG or copy code for your site.
 
-![Gallery](https://cdn.jsdelivr.net/npm/metallic-badge@0.2.0/docs/gallery.jpg)
+![Gallery](https://cdn.jsdelivr.net/npm/badgecraft@0.3.0/docs/gallery.jpg)
 
 ```tsx
-import { MetallicBadge } from 'metallic-badge/react'
+import { Badgecraft } from 'badgecraft/react'
 
-<MetallicBadge svg="/awards/new-year.svg" metal="gold" size={200} />
+<Badgecraft svg="/awards/new-year.svg" metal="gold" size={200} />
 ```
 
 - **Any SVG in:** paths, text, gradients, `<use>`/`<symbol>`, `<style>` classes, clip paths, masks, `currentColor`, embedded images. The browser's own SVG renderer is used, so what you see in the SVG is what gets sculpted.
@@ -23,22 +23,22 @@ import { MetallicBadge } from 'metallic-badge/react'
 ## Install
 
 ```sh
-npm install metallic-badge
-# or: pnpm add metallic-badge / yarn add metallic-badge / bun add metallic-badge
+npm install badgecraft
+# or: pnpm add badgecraft / yarn add badgecraft / bun add badgecraft
 ```
 
 Node.js 22+ is required for installation and the CLI. React (≥17) and Vue (≥3.3) are optional peer dependencies. Only install the one you use. Google Chrome is needed only for CLI/Node image exports.
 
 ## Web Studio
 
-Use the [hosted Studio](https://parthjadhav.github.io/metallic-badge/studio.html), or start the same app locally:
+Use the [hosted Studio](https://parthjadhav.github.io/badgecraft/studio.html), or start the same app locally:
 
 ```sh
-npx metallic-badge studio
+npx badgecraft studio
 # Optional: open Google Chrome automatically
-npx metallic-badge studio --open
+npx badgecraft studio --open
 # Choose a port (0 picks an available one)
-npx metallic-badge studio --port 8080
+npx badgecraft studio --port 8080
 ```
 
 Open the printed URL. Upload, drop, or paste an SVG; adjust metal, enamel, relief,
@@ -50,20 +50,20 @@ The local app is included in the npm package: no checkout, build tools, or extra
 dependencies to install. It serves only on `127.0.0.1`; press Ctrl+C to stop it.
 After installation it can run offline. Browser rendering requires WebGL2.
 
-## CLI: SVG to metallic image
+## CLI: SVG to badge image
 
 ```sh
-npx metallic-badge icon.svg --output badge.png --metal gold
-npx metallic-badge icon.svg --output silver.webp --metal silver --frame circle
+npx badgecraft icon.svg --output badge.png --metal gold
+npx badgecraft icon.svg --output silver.webp --metal silver --frame circle
 ```
 
-The CLI uses installed **Google Chrome** to render the same metallic effect as
+The CLI uses installed **Google Chrome** to render the same badge effect as
 the library. Export transparent PNG/WebP or JPEG, up to 2048 × 2048, with material,
 lighting, frame, background, and pose controls. It works with local files or piped
 SVG markup, without uploading artwork. Use `--help` for all flags.
 
-For scripted exports, import `renderBadge` from `metallic-badge/node`.
-See the [CLI and Node API guide](https://unpkg.com/metallic-badge@0.2.0/docs/cli.md) for setup, examples, and limitations.
+For scripted exports, import `renderBadge` from `badgecraft/node`.
+See the [CLI and Node API guide](https://unpkg.com/badgecraft@0.3.0/docs/cli.md) for setup, examples, and limitations.
 
 ## Usage
 
@@ -73,13 +73,13 @@ Paste this into an HTML page served by your site. Replace `src` with your SVG UR
 the custom element handles rendering and interaction.
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/metallic-badge@0.2.0/dist/element.js"></script>
-<metallic-badge
+<script type="module" src="https://cdn.jsdelivr.net/npm/badgecraft@0.3.0/dist/element.js"></script>
+<badge-craft
   src="/awards/star.svg"
   metal="gold"
   alt="Star award"
   style="width:240px;height:240px"
-></metallic-badge>
+></badge-craft>
 ```
 
 For a self-contained snippet with your SVG and custom settings, choose **HTML · CDN**
@@ -90,13 +90,13 @@ work with your site's own assets.
 
 ```tsx
 import { useRef } from 'react'
-import { MetallicBadge, type MetallicBadgeRef } from 'metallic-badge/react'
+import { Badgecraft, type BadgecraftRef } from 'badgecraft/react'
 
 export function Award() {
-  const badge = useRef<MetallicBadgeRef>(null)
+  const badge = useRef<BadgecraftRef>(null)
   return (
     <>
-      <MetallicBadge
+      <Badgecraft
         ref={badge}
         svg="/awards/lightning.svg"
         metal="gold"
@@ -119,31 +119,31 @@ Props are the [options](#options) plus `size` (number = px, or any CSS length), 
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue'
-import { MetallicBadge } from 'metallic-badge/vue'
+import { Badgecraft } from 'badgecraft/vue'
 const badge = ref()
 </script>
 
 <template>
-  <MetallicBadge ref="badge" svg="/awards/parks.svg" metal="silver" :size="240" idle="float" @ready="..." />
+  <Badgecraft ref="badge" svg="/awards/parks.svg" metal="silver" :size="240" idle="float" @ready="..." />
   <button @click="badge.spin()">Spin</button>
 </template>
 ```
 
-To register it globally, use `app.use(MetallicBadgePlugin)`.
+To register it globally, use `app.use(BadgecraftPlugin)`.
 
 ### Web Component (any framework or plain HTML)
 
 ```html
 <script type="module">
-  import 'metallic-badge/element'
+  import 'badgecraft/element'
 </script>
 
-<metallic-badge src="/awards/new-year.svg" metal="gold" style="width: 200px; height: 200px"></metallic-badge>
+<badge-craft src="/awards/new-year.svg" metal="gold" style="width: 200px; height: 200px"></badge-craft>
 
 <!-- inline artwork, JSON for object options -->
-<metallic-badge frame="hexagon" metal='{"preset":"gold","roughness":0.15}' relief='{"depth":0.06}'>
+<badge-craft frame="hexagon" metal='{"preset":"gold","roughness":0.15}' relief='{"depth":0.06}'>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 18 12 4l8 14z" /></svg>
-</metallic-badge>
+</badge-craft>
 ```
 
 Attributes are kebab-case versions of the options (`tilt-max`, `tone-mapping`, `fill-holes`…). Object options accept JSON, or you can set `element.options = {...}` from JS. Events: `ready` and `error`. Methods: `spin()`, `glint()`, `toDataURL()`, `toBlob()`. Style the size with CSS (default 160×160).
@@ -151,9 +151,9 @@ Attributes are kebab-case versions of the options (`tilt-max`, `tone-mapping`, `
 ### Vanilla JS
 
 ```ts
-import { MetallicBadge } from 'metallic-badge'
+import { Badgecraft } from 'badgecraft'
 
-const badge = new MetallicBadge(document.querySelector('#award')!, { svg: svgMarkup, metal: 'rose-gold' })
+const badge = new Badgecraft(document.querySelector('#award')!, { svg: svgMarkup, metal: 'rose-gold' })
 await badge.ready
 badge.update({ metal: 'silver' }) // merge options
 badge.spin(2)
@@ -330,26 +330,37 @@ How it works:
 
 ## Development
 
-The playground includes a **Studio** for importing artwork, tuning materials,
-relief and lighting, and taking the result into your app:
+The playground's landing page (`index.html`) and **Studio** (`studio.html`) are
+React apps in `playground/site/`. The Studio walks through three steps (artwork,
+finish, fine-tune) next to a live preview:
 
-- Open any gallery example in Studio with its full material and frame recipe.
-- Import or drop an SVG file (up to 1 MB), or paste SVG markup. Invalid edits
-  show an error and keep the previous preview and saved draft.
-- Material sliders show actual preset values. Reset an individual override,
-  select a new preset, or reset the whole draft.
-- Copy complete React/TSX, Vue, Web Component or vanilla JS code. The snippet
-  includes your SVG, so it works without the playground's sample files.
+- Open any landing-page example in the Studio with its full material and frame recipe.
+- Pick a sample, upload or drop an SVG anywhere on the page (up to 1 MB), or paste
+  SVG markup. Invalid edits show an error and keep the previous preview and saved draft.
+- Choose metals, enamels, backplates and frames from visual swatches. Advanced
+  material, depth, lighting and motion controls are grouped and collapsed.
+  Material sliders show actual preset values and can be restored individually.
+- Every change can be undone (⌘Z / Ctrl+Z, ⇧⌘Z / Ctrl+Y), including a full reset.
+- Copy complete React/TSX, Vue, Web Component, plain HTML or vanilla JS code. The
+  snippet includes your SVG, so it works without the playground's sample files.
 - Download a transparent PNG at 512, 1024 or 2048 pixels. Exports use the
   configured resting pose, independent of preview motion and display density.
-- Valid SVG drafts save locally in your browser. Studio still works when local
-  storage is unavailable. Selecting a starting point loads its complete recipe.
+- Valid drafts save locally in your browser. The Studio still works when local
+  storage is unavailable.
 
-![Studio](https://cdn.jsdelivr.net/npm/metallic-badge@0.2.0/docs/studio.jpg)
+The site's examples use the Apple, Atlassian, Google, and Meta logo marks in
+`playground/public/logos/` (trademarks of their owners, shown as sample artwork).
+
+`gallery.html` is a development render harness for `scripts/`
+(`?only=id,id&size=N&opts=<JSON>&light`). It and `test.html` use the artwork in
+`playground/fixtures/`, which the render-quality baselines depend on; neither is
+part of the published site.
+
+![Studio](https://cdn.jsdelivr.net/npm/badgecraft@0.3.0/docs/studio.jpg)
 
 ```sh
 pnpm install
-pnpm dev             # playground at http://localhost:5199 (gallery, studio, React, Vue, Web Component)
+pnpm dev             # playground at http://localhost:5199 (landing, studio, React, Vue, Web Component)
 pnpm test            # unit tests (distance transforms, bake)
 pnpm test:browser    # end-to-end checks in installed Google Chrome
 pnpm test:studio     # import, drafts, code, clipboard, export and mobile workflows
@@ -368,10 +379,10 @@ pnpm build           # ESM + CJS + .d.ts + CLI renderer into dist/
 pnpm build:studio    # build the gallery and Studio into dist/studio/
 ```
 
-See [profiling and paired A/B comparisons](https://unpkg.com/metallic-badge@0.2.0/docs/performance.md) for baseline
+See [profiling and paired A/B comparisons](https://unpkg.com/badgecraft@0.3.0/docs/performance.md) for baseline
 snapshots, measurement boundaries, raw evidence, and quality checks.
 
-Maintainers: see [release setup and publishing](https://github.com/ParthJadhav/metallic-badge/blob/main/docs/releasing.md).
+Maintainers: see [release setup and publishing](https://github.com/ParthJadhav/badgecraft/blob/main/docs/releasing.md).
 
 ## License
 
@@ -387,7 +398,7 @@ authored source remains in the full scan.
 Run browser suites sequentially, after build commands have finished: rebuilding
 the worker while Vite is serving tests triggers a page reload. Screenshots from
 `pnpm test:studio` are saved in `artifacts/studio-check/`. See the
-[maintainer product review](https://github.com/ParthJadhav/metallic-badge/blob/main/docs/product-opportunities.md) for the
+[maintainer product review](https://github.com/ParthJadhav/badgecraft/blob/main/docs/product-opportunities.md) for the
 remaining opportunities and the reasons behind this Studio pass.
 
 The pnpm policy delays new releases for 24 hours, rejects trust downgrades, and

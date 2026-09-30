@@ -1,7 +1,7 @@
 {
-  "name": "metallic-badge",
-  "version": "0.2.0",
-  "description": "Interactive metallic SVG badges for React, Vue, Web Components and JavaScript, with a web Studio and image export CLI.",
+  "name": "badgecraft",
+  "version": "0.3.0",
+  "description": "Interactive 3D badges from any SVG, in metal, enamel, glitter, pearl and more, for React, Vue, Web Components and JavaScript, with a web Studio and image export CLI.",
   "keywords": [
     "badge",
     "svg",
@@ -146,11 +146,11 @@
   "author": "Parth Jadhav",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ParthJadhav/metallic-badge.git"
+    "url": "git+https://github.com/ParthJadhav/badgecraft.git"
   },
-  "homepage": "https://parthjadhav.github.io/metallic-badge/",
+  "homepage": "https://parthjadhav.github.io/badgecraft/",
   "bugs": {
-    "url": "https://github.com/ParthJadhav/metallic-badge/issues"
+    "url": "https://github.com/ParthJadhav/badgecraft/issues"
   },
   "publishConfig": {
     "access": "public",
@@ -158,6 +158,6 @@
   },
   "packageManager": "pnpm@11.10.0",
   "bin": {
-    "metallic-badge": "./cli/index.mjs"
+    "badgecraft": "./cli/index.mjs"
   }
 }

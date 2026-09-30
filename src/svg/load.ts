@@ -4,11 +4,11 @@ const fetched = new Map<string, Promise<string>>()
 export async function loadSvgSource(input: string | SVGElement): Promise<string> {
   if (typeof input !== 'string') return Promise.resolve(new XMLSerializer().serializeToString(input))
   const s = input.trim()
-  if (!s) throw new Error('metallic-badge: SVG source is empty')
+  if (!s) throw new Error('badgecraft: SVG source is empty')
   if (s.startsWith('<')) return Promise.resolve(s)
   if (s.startsWith('data:')) {
     const comma = s.indexOf(',')
-    if (comma < 0) throw new Error('metallic-badge: invalid SVG data URL')
+    if (comma < 0) throw new Error('badgecraft: invalid SVG data URL')
     const meta = s.slice(0, comma)
     const body = s.slice(comma + 1)
     return Promise.resolve(meta.includes(';base64') ? decodeURIComponent(escape(atob(body))) : decodeURIComponent(body))
@@ -22,7 +22,7 @@ export async function loadSvgSource(input: string | SVGElement): Promise<string>
     return pending
   }
   const job = fetch(key).then((res) => {
-    if (!res.ok) throw new Error(`metallic-badge: failed to load SVG from ${s} (${res.status})`)
+    if (!res.ok) throw new Error(`badgecraft: failed to load SVG from ${s} (${res.status})`)
     return res.text()
   })
   job.catch(() => fetched.get(key) === job && fetched.delete(key))
