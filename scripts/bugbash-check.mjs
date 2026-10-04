@@ -79,6 +79,34 @@ try {
     const b = make({ svg: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>' }); await b.ready
     return b.canvas.getContext('2d').getImageData(50,15,1,1).data[3] === 0
   }, true)
+  await check('fallback exports draw option changes before the next frame', async () => {
+    const b = make({svg: art}); await b.ready
+    b.update({padding:.3})
+    b.toDataURL()
+    const ctx = b.canvas.getContext('2d')
+    return ctx.getImageData(10,50,1,1).data[3] === 0 && ctx.getImageData(50,50,1,1).data[3] > 0
+  }, true)
+  await check('fallback readiness waits for a visible canvas', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'display:none;width:100px;height:100px'
+    document.body.append(host)
+    const b = new Badge(host, {svg:art, onError(){}})
+    b.update({quality:64})
+    let ready = false
+    b.ready.then(() => {ready = true})
+    await wait(100)
+    const pending = !ready && b.canvas.width === 0
+    host.style.display = 'block'
+    return pending && await settle(b.ready) === 'ready'
+  }, true)
+  await check('toBlob encoding errors reject asynchronously', async () => {
+    const b = make(); await b.ready
+    b.canvas.toBlob = () => {throw new DOMException('Tainted canvas', 'SecurityError')}
+    try {
+      const promise = b.toBlob()
+      return await promise.then(() => false, error => error.name === 'SecurityError')
+    } catch {return false}
+  })
   await check('stale fallback decoding cannot overwrite newer artwork', async () => {
     const b = make({svg: art}); await b.ready
     const decode = HTMLImageElement.prototype.decode
@@ -165,6 +193,14 @@ try {
     await import(srcBase + 'element/index.ts')
     const el = document.createElement('badge-craft'); el.setAttribute('src',art); document.body.append(el); await el.ready
     el.removeAttribute('src'); await wait(20); return !el.shadowRoot.querySelector('canvas')
+  })
+  await check('custom element disconnect rejects pending initial readiness', async () => {
+    await import(srcBase + 'element/index.ts')
+    const el = document.createElement('badge-craft')
+    el.options = {svg:art}
+    document.body.append(el)
+    el.remove()
+    return await el.ready.then(() => false, error => error.name === 'AbortError')
   })
   await check('reduced motion suppresses programmatic spin and glint', async () => {
     const b = make(); await b.ready

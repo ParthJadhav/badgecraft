@@ -18,6 +18,8 @@ function tick(now: number): void {
   last = now
   rescheduled.clear()
   for (const task of [...active]) {
+    // Earlier callbacks can destroy or unschedule another task in this batch.
+    if (!active.has(task)) continue
     let keep = false
     try {
       keep = task.frame(dt, now)

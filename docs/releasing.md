@@ -5,21 +5,29 @@ The npm package is public so anyone can install it. Its tarball necessarily
 contains the distributed renderer, CLI, types, README, license, and source maps;
 the private repository does not make the published JavaScript confidential.
 
-## First publication (account owner)
+## Verify a release artifact
 
-1. Use Node 24 and the pinned pnpm version (`npm install -g pnpm@11.10.0`).
-2. Run `pnpm install --frozen-lockfile`, `npm run verify`, and
-   `npm run test:tarball`. The last command installs the tarball in a clean
-   temporary project, tests imports, types and an actual Chrome export, and saves
-   the tested artifact in `artifacts/release/badgecraft-0.1.0.tgz`.
-3. Run `npm login --registry=https://registry.npmjs.org` and complete the browser
-   login and any two-factor prompt personally.
-4. Publish the exact tested artifact:
-   `npm publish artifacts/release/badgecraft-0.1.0.tgz --access public`.
-   Complete any npm two-factor prompt. If npm denies the name, choose an available
-   package name, update imports/tests/docs consistently, and rebuild/retest.
-5. Check `npm view badgecraft version` and run
-   `npx badgecraft@0.1.0 --help` from outside the checkout.
+Use the package version and pnpm release pinned in `package.json`; do not reuse
+an old tarball path from a previous release.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm verify:all
+node -p "require('./package.json').version"
+```
+
+`test:tarball` saves the tested artifact as
+`artifacts/release/badgecraft-<package.json version>.tgz`. Inspect the checks and
+that exact artifact before requesting publication. Building or verifying a
+release does not authorize an npm publish, tag or hosted deployment.
+
+## Initial account setup (account owner)
+
+If the package is not yet registered, complete npm login and the first publish
+personally. Use `npm login --registry=https://registry.npmjs.org`, then publish
+the exact tested artifact with `npm publish <tested-tarball> --access public`.
+Complete browser login and any two-factor challenge yourself. Check the published
+version and run `npx badgecraft@<published-version> --help` outside the checkout.
 
 Do not create an npm access token or commit credentials for the workflow.
 
@@ -62,7 +70,8 @@ tarball before account setup is complete.
 
 - `npm run build`: ESM/CJS browser packages, declarations, bundled worker, and
   self-contained CLI browser renderer, and ready-to-serve web Studio in `dist/studio`.
-- `npm run verify`: types, unit tests, build/import/SSR tests, CLI tests, Doctor.
+- `npm run verify`: types, unit tests, build/import/SSR tests, docs checks, CLI tests, Doctor.
+- `npm run verify:all`: the above plus sequential browser/Studio/bugbash checks and clean tarball installation.
 - `npm run test:tarball`: verify the distributable, local Studio, and browser embeds in a clean npm project.
 - `npm run test:studio:built`: exercise the production editor in Google Chrome after building.
 - `npm pack`: build via `prepack`, then produce a ready-to-install tarball.
@@ -71,7 +80,7 @@ tarball before account setup is complete.
 Consumers need neither pnpm nor this repository's build tools. Installing the
 published tarball has no lifecycle scripts. `test:tarball` uses `npm pack
 --ignore-scripts` after a verified build, preventing recursive lifecycle runs.
-The `files` allowlist excludes tests, Studio sources, internal product notes, and
+The `files` allowlist includes the consumer guides, checked API examples and agent guide, and excludes tests, Studio sources, internal product notes, and
 local artifacts. Never add `.npmrc` credentials to the package or repository.
 
 ## Hosted web Studio

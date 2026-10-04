@@ -8,30 +8,47 @@ import { fileURLToPath } from 'node:url'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve, relative, join } from 'node:path'
 import { existsSync } from 'node:fs'
+import { assertFreshReport, assertStableSource, fileHashes, sourceHash, verifyBaseline } from './lib/performance-baseline.mjs'
 
 const [output, reference] = process.argv.slice(2)
 if (!output || (reference && resolve(output) === resolve(reference))) {
   throw new Error('Provide an output directory distinct from the optional reference directory')
 }
+const qualityOptions = JSON.parse(process.env.QUALITY_OPTIONS || '{}')
+if (!qualityOptions || typeof qualityOptions !== 'object' || Array.isArray(qualityOptions)) {
+  throw new Error('QUALITY_OPTIONS must be a JSON object of badge options.')
+}
 const root = fileURLToPath(new URL('../playground', import.meta.url))
 const baseline = process.env.BADGE_BASELINE_DIR
 const fullSnapshot = baseline && existsSync(`${baseline}/src`)
 const sourceRoot = fileURLToPath(new URL('../src', import.meta.url))
+const projectRoot = fileURLToPath(new URL('../', import.meta.url))
+await assertFreshReport(output)
+if (baseline) await verifyBaseline(baseline, { allowLegacy: true })
+const currentSourceHash = await sourceHash(sourceRoot)
+const snapshotHash = fullSnapshot ? await sourceHash(join(baseline, 'src')) : null
+const fixturePaths = ['playground/gallery.ts', 'playground/fixtures']
+const fixtures = await fileHashes(projectRoot, fixturePaths)
 const overrides = new Map(['render/shaders.ts', 'render/renderer.ts', 'environment.ts', 'materials.ts'].map(path => [
   fileURLToPath(new URL(`../src/${path}`, import.meta.url)), path.split('/').pop(),
 ]))
+const legacyOverrides = baseline && !fullSnapshot ? new Map([...overrides].map(([target, name]) => [relative(sourceRoot, target).split('\\').join('/'), join(baseline, name)])) : new Map()
+const measuredSourceHash = snapshotHash ?? await sourceHash(sourceRoot, legacyOverrides)
 const server = await createServer({
   configFile: `${root}/vite.config.ts`, logLevel: 'error',
   server: { port: 5197, strictPort: true, hmr: false },
   plugins: baseline ? [{ name: 'quality-baseline', enforce: 'pre',
     load(id) {
-      if (fullSnapshot && id.startsWith(sourceRoot + '/')) return readFile(join(baseline, 'src', relative(sourceRoot, id)), 'utf8')
-      const file = overrides.get(id); return file ? readFile(`${baseline}/${file}`, 'utf8') : null
+      const path = id.split('?')[0]
+      if (fullSnapshot && path.startsWith(sourceRoot + '/')) return readFile(join(baseline, 'src', relative(sourceRoot, path)), 'utf8')
+      const file = overrides.get(path); return file ? readFile(`${baseline}/${file}`, 'utf8') : null
     },
   }] : [],
 })
 let browser
-const report = { schemaVersion: 2, cases: [], failures: [] }
+const report = { schemaVersion: 2, sourceSha256: measuredSourceHash,
+  sourceKind: fullSnapshot ? 'snapshot' : legacyOverrides.size ? 'mixed-legacy' : 'current',
+  legacyOverrides: Object.fromEntries(legacyOverrides), fixtures, qualityOptions, cases: [], failures: [] }
 try {
   await mkdir(output, { recursive: true })
   await server.listen()
@@ -39,11 +56,14 @@ try {
   report.browser = browser.version()
   const oldReport = reference ? JSON.parse(await readFile(`${reference}/report.json`, 'utf8')) : null
   if (oldReport && oldReport.browser !== report.browser) throw new Error('Reference uses a different Chrome version; recapture it')
+  if (oldReport?.fixtures && JSON.stringify(oldReport.fixtures) !== JSON.stringify(fixtures)) throw new Error('Reference uses different quality fixtures; recapture it')
+  if (oldReport && JSON.stringify(oldReport.qualityOptions ?? {}) !== JSON.stringify(qualityOptions)) throw new Error('Reference uses different QUALITY_OPTIONS; capture matching options')
   for (const [size, dpr] of [[110, 1], [400, 1], [640, 1]]) {
     const page = await browser.newPage({ viewport: { width: 1600, height: 1600 }, deviceScaleFactor: dpr })
     page.on('pageerror', error => report.failures.push(error.message))
     page.on('console', message => { if (message.type() === 'error') report.failures.push(message.text()) })
-    await page.goto(`http://localhost:5197/gallery.html?size=${size}`)
+    const query = new URLSearchParams({ size: String(size), opts: JSON.stringify(qualityOptions) })
+    await page.goto(`http://localhost:5197/gallery.html?${query}`)
     await page.waitForFunction(() => window.__ready === true)
     const renderer = await page.evaluate(() => {
       const gl = window.__badges[0].renderer?.gl
@@ -107,6 +127,11 @@ try {
     await page.close()
   }
   if (oldReport && oldReport.cases.length !== report.cases.length) report.failures.push('Reference case count differs')
+  await assertStableSource(sourceRoot, currentSourceHash)
+  if (legacyOverrides.size) await assertStableSource(sourceRoot, measuredSourceHash, legacyOverrides)
+  if (snapshotHash) await assertStableSource(join(baseline, 'src'), snapshotHash)
+  if (baseline) await verifyBaseline(baseline, { allowLegacy: true })
+  if (JSON.stringify(fixtures) !== JSON.stringify(await fileHashes(projectRoot, fixturePaths))) throw new Error('Quality fixtures changed during capture')
   await writeFile(`${output}/report.json`, JSON.stringify(report, null, 2) + '\n')
   console.log(`${report.cases.length} images; ${report.failures.length} failures`)
   if (reference) console.log(`Worst mean error: ${Math.max(...report.cases.map(c => c.meanError)).toFixed(5)} / 255`)

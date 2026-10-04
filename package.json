@@ -1,6 +1,6 @@
 {
   "name": "badgecraft",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Interactive 3D badges from any SVG, in metal, enamel, glitter, pearl and more, for React, Vue, Web Components and JavaScript, with a web Studio and image export CLI.",
   "keywords": [
     "badge",
@@ -85,7 +85,12 @@
     "docs/render-quality.md",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "AGENTS.md",
+    "docs/api.md",
+    "docs/development.md",
+    "docs/examples.tsx",
+    "docs/releasing.md"
   ],
   "scripts": {
     "build:worker": "node scripts/build-worker.mjs",
@@ -102,12 +107,17 @@
     "prepublishOnly": "npm run verify",
     "test:quality": "npm run build:worker && node scripts/quality-check.mjs",
     "doctor": "node scripts/react-doctor.mjs",
-    "verify": "npm run typecheck && npm test && npm run test:package && npm run test:cli && npm run doctor",
+    "verify": "npm run typecheck && npm test && npm run test:package && npm run test:docs && npm run test:cli && npm run doctor",
     "prepack": "npm run build",
     "test:cli": "node --test test/cli.test.mjs test/studio-server.test.mjs",
     "test:tarball": "node scripts/tarball-check.mjs",
     "build:studio": "vite build playground",
-    "test:studio:built": "node scripts/studio-check.mjs --built"
+    "test:studio:built": "node scripts/studio-check.mjs --built",
+    "test:docs": "node scripts/docs-check.mjs",
+    "verify:browser": "npm run build && npm run test:browser && npm run test:studio && npm run test:studio:built && npm run test:bugbash",
+    "verify:all": "npm run verify && npm run verify:browser && npm run test:tarball",
+    "perf:bake": "node scripts/bake-profile.mjs",
+    "perf:baseline": "node scripts/baseline.mjs"
   },
   "peerDependencies": {
     "react": ">=17",

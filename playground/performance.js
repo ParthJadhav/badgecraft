@@ -2,7 +2,7 @@
 // without pointer delivery, scheduler spring timing, or visibility affecting it.
 import { Badgecraft } from '../src/index.ts'
 import { Renderer } from '../src/render/renderer.ts'
-import { samples } from './samples.ts'
+import { samples } from './fixtures/samples.ts'
 
 export function installDiagnostics() {
   const events = []
@@ -13,6 +13,8 @@ export function installDiagnostics() {
   let extension
   let gl
   let pass = 'environment'
+  let locked = false
+  let reliefDraw = 0
   let disjoint = 0
   const record = (name, start, extra = {}) => events.push({ phase, name, start, durationMs: performance.now() - start, ...extra })
   const wrap = (object, name, label, async = false) => {
@@ -39,6 +41,8 @@ export function installDiagnostics() {
   const originalDraw = Renderer.prototype.draw
   Renderer.prototype.draw = function (...args) {
     pass = 'badge'
+    locked = args[0].locked
+    reliefDraw = 0
     try { return originalDraw.apply(this, args) } finally { pass = 'environment' }
   }
   const originalCopy = CanvasRenderingContext2D.prototype.drawImage
@@ -52,7 +56,8 @@ export function installDiagnostics() {
     WebGL2RenderingContext.prototype[method] = function (...args) {
       if (this !== gl) return original.apply(this, args)
       const count = method === 'drawElements' ? args[1] : args[2]
-      const label = pass === 'environment' ? 'environment' : args[2] === gl.UNSIGNED_SHORT ? 'shadow' : 'relief'
+      const label = pass === 'environment' ? 'environment' : args[2] === gl.UNSIGNED_SHORT ? 'shadow'
+        : `relief.${locked ? 'front' : ['back', 'front', 'wall'][reliefDraw++]}`
       const query = extension ? gl.createQuery() : null
       if (query) gl.beginQuery(extension.TIME_ELAPSED_EXT, query)
       const start = performance.now()

@@ -148,6 +148,12 @@ export class Renderer {
   private fbo!: WebGLFramebuffer
   private envCache = new Map<string, EnvEntry>()
   private listeners = new Set<() => void>()
+  // Uniform uploads consume these synchronously; reuse the packing buffers
+  // across every badge/frame instead of creating four typed arrays per draw.
+  private materialColor = new Float32Array(16)
+  private materialA = new Float32Array(16)
+  private materialB = new Float32Array(16)
+  private materialC = new Float32Array(16)
 
   /** The page-wide renderer, or null when WebGL2 is unavailable. */
   static shared(): Renderer | null {
@@ -693,21 +699,34 @@ export class Renderer {
 
   private setMaterials(u: Uniforms, mats: DrawParams['materials']): void {
     const gl = this.gl
-    const color = new Float32Array(16)
-    const a = new Float32Array(16)
-    const b = new Float32Array(16)
-    const c = new Float32Array(16)
+    const color = this.materialColor
+    const a = this.materialA
+    const b = this.materialB
+    const c = this.materialC
     mats.forEach((m, i) => {
       const lin = linearRgb(m.color)
-      color.set([lin[0], lin[1], lin[2], m.useSvgColor ? 1 : 0], i * 4)
-      a.set([m.metalness, m.roughness, m.clearcoat, m.clearcoatRoughness], i * 4)
+      const offset = i * 4
+      color[offset] = lin[0]
+      color[offset + 1] = lin[1]
+      color[offset + 2] = lin[2]
+      color[offset + 3] = m.useSvgColor ? 1 : 0
+      a[offset] = m.metalness
+      a[offset + 1] = m.roughness
+      a[offset + 2] = m.clearcoat
+      a[offset + 3] = m.clearcoatRoughness
       const f0 = ((m.ior - 1) / (m.ior + 1)) ** 2
       // A dielectric beneath lacquer (IOR 1.5) has less index contrast than
       // against air. Compute per material, not for every shaded pixel.
       const coatedF0 = ((m.ior - 1.5) / (m.ior + 1.5)) ** 2
       const coat = Math.min(1, Math.max(0, m.clearcoat))
-      b.set([f0 + (coatedF0 - f0) * coat, m.iridescence, m.iridescenceThickness, m.flakes], i * 4)
-      c.set([m.brushed, BRUSH_DIRS[m.brushDirection] ?? 0, m.flakeScale, m.emissive], i * 4)
+      b[offset] = f0 + (coatedF0 - f0) * coat
+      b[offset + 1] = m.iridescence
+      b[offset + 2] = m.iridescenceThickness
+      b[offset + 3] = m.flakes
+      c[offset] = m.brushed
+      c[offset + 1] = BRUSH_DIRS[m.brushDirection] ?? 0
+      c[offset + 2] = m.flakeScale
+      c[offset + 3] = m.emissive
     })
     gl.uniform4fv(u.uMatColor, color)
     gl.uniform4fv(u.uMatA, a)

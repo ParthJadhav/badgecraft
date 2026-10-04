@@ -47,8 +47,7 @@ export function gaussianBlur(src: Float32Array, width: number, height: number, s
 }
 
 /** One separable box blur pass (running sums, O(n) for any radius), clamped edges. */
-function boxBlurPass(src: Float32Array, dst: Float32Array, width: number, height: number, r: number): void {
-  const tmp = new Float32Array(width * height)
+function boxBlurPass(src: Float32Array, dst: Float32Array, tmp: Float32Array, sums: Float64Array, width: number, height: number, r: number): void {
   const inv = 1 / (2 * r + 1)
   for (let y = 0; y < height; y++) {
     const row = y * width
@@ -61,14 +60,20 @@ function boxBlurPass(src: Float32Array, dst: Float32Array, width: number, height
       acc += add - sub
     }
   }
-  for (let x = 0; x < width; x++) {
-    let acc = tmp[x] * (r + 1)
-    for (let k = 1; k <= r; k++) acc += tmp[Math.min(k, height - 1) * width + x]
-    for (let y = 0; y < height; y++) {
-      dst[y * width + x] = acc * inv
-      const add = tmp[Math.min(y + r + 1, height - 1) * width + x]
-      const sub = tmp[Math.max(y - r, 0) * width + x]
-      acc += add - sub
+  // Walk complete rows, not strided columns. Float64 retains the original JS
+  // accumulator precision and tap order, so the final Float32 bytes agree.
+  for (let x = 0; x < width; x++) sums[x] = tmp[x] * (r + 1)
+  for (let k = 1; k <= r; k++) {
+    const row = Math.min(k, height - 1) * width
+    for (let x = 0; x < width; x++) sums[x] += tmp[row + x]
+  }
+  for (let y = 0; y < height; y++) {
+    const row = y * width
+    const addRow = Math.min(y + r + 1, height - 1) * width
+    const subRow = Math.max(y - r, 0) * width
+    for (let x = 0; x < width; x++) {
+      dst[row + x] = sums[x] * inv
+      sums[x] += tmp[addRow + x] - tmp[subRow + x]
     }
   }
 }
@@ -83,14 +88,21 @@ export function fastBlur(src: Float32Array, width: number, height: number, sigma
   if (wl % 2 === 0) wl--
   const wu = wl + 2
   const m = Math.round((12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4 * wl - 4))
-  let a = src.slice()
-  let b = new Float32Array(width * height)
+  // The first pass only reads src. Subsequent passes alternate two owned output
+  // images, so caller inputs never become a write target.
+  let a = src
+  let b: Float32Array = new Float32Array(width * height)
+  const second = new Float32Array(width * height)
+  // Each pass overwrites the entire horizontal intermediate. Reuse it rather
+  // than allocating three full images per blur (many blurs run in each bake).
+  const tmp = new Float32Array(width * height)
+  const sums = new Float64Array(width)
   for (let i = 0; i < n; i++) {
     const size = i < m ? wl : wu
-    boxBlurPass(a, b, width, height, (size - 1) >> 1)
+    boxBlurPass(a, b, tmp, sums, width, height, (size - 1) >> 1)
     const t = a
     a = b
-    b = t
+    b = i === 0 ? second : t
   }
   return a
 }

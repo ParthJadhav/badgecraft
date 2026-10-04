@@ -24,7 +24,7 @@ fails with an explanation. Use `--port 0` to always pick an available port.
 Press Ctrl+C to stop. Use a consistent port to keep using the same saved draft
 (browser storage is tied to the URL's origin).
 
-Studio accepts SVGs up to 1 MiB and exports PNG at 512, 1024, or 2048 pixels.
+Studio accepts SVGs up to 1 MiB and exports PNG at 128, 256, 512, 1024, or 2048 pixels.
 For WebP/JPEG or automation, use image conversion below.
 
 ## Image conversion

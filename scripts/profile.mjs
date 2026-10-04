@@ -4,13 +4,14 @@
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
-import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve, relative, join } from 'node:path'
-import { createHash } from 'node:crypto'
 import os from 'node:os'
+import { assertFreshReport, assertStableSource, fileHashes, sourceHash, verifyBaseline } from './lib/performance-baseline.mjs'
 
 const root = fileURLToPath(new URL('../playground', import.meta.url))
 const sourceRoot = fileURLToPath(new URL('../src', import.meta.url))
+const projectRoot = fileURLToPath(new URL('..', import.meta.url))
 const args = process.argv.slice(2)
 const output = args[0] || 'artifacts/profile'
 const baselineFlag = args.indexOf('--baseline')
@@ -26,13 +27,6 @@ const workloads = [
 ]
 const percentile = (values, p) => [...values].sort((a, b) => a - b)[Math.max(0, Math.ceil(values.length * p) - 1)]
 const stats = values => ({ count: values.length, median: percentile(values, 0.5), p95: percentile(values, 0.95), min: Math.min(...values), max: Math.max(...values) })
-async function sourceHash(directory) {
-  const hash = createHash('sha256')
-  const files = (await readdir(directory, { recursive: true, withFileTypes: true }))
-    .filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name)).sort()
-  for (const file of files) hash.update(relative(directory, file)).update(await readFile(file))
-  return hash.digest('hex')
-}
 function summarizeProfile(profile) {
   const nodes = new Map(profile.nodes.map(node => [node.id, node.callFrame]))
   const times = new Map()
@@ -45,10 +39,13 @@ function summarizeProfile(profile) {
 }
 const servers = []
 let browser
-const report = { schemaVersion: 1, date: new Date().toISOString(), rounds, workloads,
+const report = { schemaVersion: 2, date: new Date().toISOString(), rounds, workloads,
   machine: { platform: os.platform(), release: os.release(), arch: os.arch(), cpu: os.cpus()[0]?.model, logicalCpus: os.cpus().length },
   sources: {}, measurements: [], diagnostics: [] }
 try {
+  await assertFreshReport(output)
+  report.baselineManifest = baseline ? await verifyBaseline(baseline, { allowLegacy: true }) : null
+  report.fixtures = await fileHashes(projectRoot, ['playground/performance.js', 'playground/fixtures'])
   await mkdir(output, { recursive: true })
   for (const variant of baseline ? ['baseline', 'candidate'] : ['candidate']) {
     const dir = variant === 'baseline' ? resolve(baseline, 'src') : sourceRoot
@@ -156,6 +153,14 @@ try {
     })
     return { workload: workload.name, pairs, readyChangePercent: stats(pairs.map(p => p.readyChangePercent)), synchronizedChangePercent: stats(pairs.map(p => p.synchronizedChangePercent)) }
   })
+  for (const source of Object.values(report.sources)) {
+    await assertStableSource(source.directory, source.sha256)
+    source.afterSha256 = await sourceHash(source.directory)
+  }
+  if (baseline) await verifyBaseline(baseline, { allowLegacy: true })
+  if (JSON.stringify(report.fixtures) !== JSON.stringify(await fileHashes(projectRoot, ['playground/performance.js', 'playground/fixtures']))) {
+    throw new Error('Profiling fixtures changed during measurement')
+  }
   await writeFile(`${output}/report.json`, JSON.stringify(report, null, 2) + '\n')
   console.log(JSON.stringify(report.summary, null, 2))
 } finally {

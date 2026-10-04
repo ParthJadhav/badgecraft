@@ -1,5 +1,39 @@
 # Rendering quality verification
 
+## 2026-10-04 second-pass regression check
+
+The retained CPU changes preserve all 216 Chrome captures byte-for-byte: the
+usual 108 images plus the same matrix with `relief.edge = 0.1`. Both comparisons
+use the post-first-pass source reference and report zero pixel error at source
+SHA-256 `3252adcc24fd938b288a02e8f414aec33668a40ed4edb839b760708d9953259a`.
+The renderer, mesh and shaders match that reference exactly; two slower render
+experiments were discarded. Complete CPU output hashes agree for all 18
+ring/embossed/sparse size/profile cases.
+
+Reports and PNGs are in `artifacts/improvements-2026-10-04-round2/quality-retained`
+and `artifacts/improvements-2026-10-04-round2/quality-wide-edge-retained`.
+The wider-edge reference is in that directory's `quality-wide-edge-baseline`.
+These are local Chrome / ANGLE Metal regression checks for the named fixtures.
+
+## 2026-10-04 optimization regression check
+
+All 108 Chrome captures at 110, 400 and 640 backing pixels, covering nine
+styles from four poses, match the pre-change source snapshot byte-for-byte.
+The comparison reports zero mean and maximum pixel error. Existing mesh
+compatibility hashes are unchanged; additional tests freeze baseline bake maps,
+compare the generated worker with direct baking, and verify the optimized blur
+against the previous traversal on narrow, rectangular and oversized-radius cases.
+
+Reports and PNGs are in `artifacts/improvements-2026-10-04/quality-baseline`
+and `artifacts/improvements-2026-10-04/quality-candidate`. These local desktop
+Chrome captures establish regression protection for the named fixtures;
+they do not qualify every SVG, mobile GPU or physical display.
+
+The following measurement sections record earlier revisions and local hardware runs.
+They are historical evidence, not current speed or quality guarantees. Use the
+reproduction commands to evaluate the current source; artifact paths refer to
+local captures and are not included in the npm package.
+
 For phase-level CPU/worker/GPU profiling and alternating full-source A/B runs,
 see [Performance measurement](performance.md). The updated quality harness
 verifies actual backing dimensions at 110, 400, and 640 pixels. Earlier captures

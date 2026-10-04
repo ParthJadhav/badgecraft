@@ -4,18 +4,36 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import { readFile, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { assertStableSource, fileHashes, sourceHash, verifyBaseline } from './lib/performance-baseline.mjs'
 const root = fileURLToPath(new URL('../playground', import.meta.url))
 // Optional snapshot directory for A/B runs without changing working sources.
 const baseline = process.env.BADGE_BASELINE_DIR
+const fullSnapshot = baseline && existsSync(`${baseline}/src`)
+const sourceRoot = fileURLToPath(new URL('../src', import.meta.url))
+const projectRoot = fileURLToPath(new URL('../', import.meta.url))
+if (baseline) await verifyBaseline(baseline, { allowLegacy: true })
+const currentSourceHash = await sourceHash(sourceRoot)
+const snapshotHash = fullSnapshot ? await sourceHash(join(baseline, 'src')) : null
+const fixturePaths = ['playground/gallery.ts', 'playground/fixtures']
+const fixtures = await fileHashes(projectRoot, fixturePaths)
+if (process.argv[2] && existsSync(process.argv[2])) throw new Error('Benchmark output already exists; choose a fresh file.')
 const overrides = new Map(['render/shaders.ts', 'render/renderer.ts', 'environment.ts', 'materials.ts'].map(path => [
   fileURLToPath(new URL(`../src/${path}`, import.meta.url)), path.split('/').pop(),
 ]))
+const legacyOverrides = baseline && !fullSnapshot ? new Map([...overrides].map(([target, name]) => [relative(sourceRoot, target).split('\\').join('/'), join(baseline, name)])) : new Map()
+const measuredSourceHash = snapshotHash ?? await sourceHash(sourceRoot, legacyOverrides)
 const server = await createServer({
   configFile: `${root}/vite.config.ts`, logLevel: 'error',
   server: { port: 5198, strictPort: true, hmr: false },
   plugins: baseline ? [{
     name: 'benchmark-baseline', enforce: 'pre',
-    load(id) { const file = overrides.get(id); return file ? readFile(`${baseline}/${file}`, 'utf8') : null },
+    load(id) {
+      const path = id.split('?')[0]
+      if (fullSnapshot && path.startsWith(sourceRoot + '/')) return readFile(join(baseline, 'src', relative(sourceRoot, path)), 'utf8')
+      const file = overrides.get(path); return file ? readFile(`${baseline}/${file}`, 'utf8') : null
+    },
   }] : [],
 })
 let browser
@@ -108,7 +126,14 @@ try {
     await page.close()
   }
   const median = key => [...results].map(r => r[key]).sort((a,b) => a-b)[2]
-  const report = { workload: { initialBadges: 9, addedBadges: 48, cssSize: 110, deviceScaleFactor: 1, warmupFrames: 5, measuredFrames: 45, gpuSynchronized: true }, browser: browser.version(), runs: results, median: Object.fromEntries(['coldMs', 'batchMs', 'redrawMedianMs', 'redrawP95Ms', 'drawCallsPerRedraw', 'trianglesPerRedraw', 'idleDrawCalls', 'maxLongTaskMs'].map(k => [k, median(k)])) }
+  await assertStableSource(sourceRoot, currentSourceHash)
+  if (legacyOverrides.size) await assertStableSource(sourceRoot, measuredSourceHash, legacyOverrides)
+  if (snapshotHash) await assertStableSource(join(baseline, 'src'), snapshotHash)
+  if (baseline) await verifyBaseline(baseline, { allowLegacy: true })
+  if (JSON.stringify(fixtures) !== JSON.stringify(await fileHashes(projectRoot, fixturePaths))) throw new Error('Benchmark fixtures changed during measurement')
+  const report = { sourceSha256: measuredSourceHash,
+    sourceKind: fullSnapshot ? 'snapshot' : legacyOverrides.size ? 'mixed-legacy' : 'current',
+    legacyOverrides: Object.fromEntries(legacyOverrides), fixtures, workload: { initialBadges: 9, addedBadges: 48, cssSize: 110, deviceScaleFactor: 1, warmupFrames: 5, measuredFrames: 45, gpuSynchronized: true }, browser: browser.version(), runs: results, median: Object.fromEntries(['coldMs', 'batchMs', 'redrawMedianMs', 'redrawP95Ms', 'drawCallsPerRedraw', 'trianglesPerRedraw', 'idleDrawCalls', 'maxLongTaskMs'].map(k => [k, median(k)])) }
   console.log(JSON.stringify(report, null, 2))
   if (process.argv[2]) await writeFile(process.argv[2], JSON.stringify(report, null, 2) + '\n')
 } finally {

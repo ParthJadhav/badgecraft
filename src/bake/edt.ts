@@ -60,6 +60,18 @@ export function edt2d(grid: Float32Array, width: number, height: number): void {
   for (let y = 0; y < height; y++) edt1d(grid, y * width, 1, width, s)
 }
 
+function transpose(src: Float32Array, dst: Float32Array, width: number, height: number): void {
+  for (let by = 0; by < height; by += 32) {
+    for (let bx = 0; bx < width; bx += 32) {
+      const endY = Math.min(by + 32, height)
+      const endX = Math.min(bx + 32, width)
+      for (let y = by; y < endY; y++) {
+        for (let x = bx; x < endX; x++) dst[x * height + y] = src[y * width + x]
+      }
+    }
+  }
+}
+
 /**
  * In-place 2D squared EDT that also returns, for every pixel, the flat index of
  * its nearest seed.
@@ -68,14 +80,29 @@ export function edt2dNearest(grid: Float32Array, width: number, height: number):
   const s = scratch(Math.max(width, height))
   const rowOf = new Int32Array(width * height)
   const colOf = new Int32Array(width * height)
-  for (let x = 0; x < width; x++) edt1d(grid, x, width, height, s, rowOf)
+  // Large columns otherwise revisit far-apart cache lines for every pixel.
+  // Transposition preserves the original column-first transform and its tie
+  // ordering while allowing the expensive line transform to walk contiguous
+  // storage. Tiles keep both sides of the copy cache-friendly.
+  // Measurements show copy overhead outweighs the benefit at 256px.
+  const transposed = width >= 512 && height >= 512
+  if (transposed) {
+    const columns = new Float32Array(width * height)
+    transpose(grid, columns, width, height)
+    for (let x = 0; x < width; x++) edt1d(columns, x * height, 1, height, s, rowOf)
+    transpose(columns, grid, height, width)
+  } else {
+    for (let x = 0; x < width; x++) edt1d(grid, x, width, height, s, rowOf)
+  }
   for (let y = 0; y < height; y++) edt1d(grid, y * width, 1, width, s, colOf)
-  const nearest = new Int32Array(width * height)
+  // Each column index is consumed once; replace it with the final seed index
+  // instead of allocating a third full-size index image.
+  const nearest = colOf
   for (let y = 0; y < height; y++) {
     const row = y * width
     for (let x = 0; x < width; x++) {
       const sx = colOf[row + x]
-      const sy = rowOf[row + sx]
+      const sy = rowOf[transposed ? sx * height + y : row + sx]
       nearest[row + x] = sy * width + sx
     }
   }
@@ -134,6 +161,7 @@ export function signedDistance(
   const ey = new Float32Array(n)
   const nx = new Float32Array(n)
   const ny = new Float32Array(n)
+  const isSeed = new Uint8Array(n)
   let seeds = 0
   const at = (x: number, y: number) =>
     coverage[(y < 0 ? 0 : y >= height ? height - 1 : y) * width + (x < 0 ? 0 : x >= width ? width - 1 : x)]
@@ -163,6 +191,7 @@ export function signedDistance(
         continue
       }
       grid[i] = 0
+      isSeed[i] = 1
       seeds++
       // Sobel gradient of coverage points inwards.
       const gx =
@@ -191,8 +220,6 @@ export function signedDistance(
     sd.fill(v)
     return sd
   }
-  const isSeed = new Uint8Array(n)
-  for (let i = 0; i < n; i++) isSeed[i] = grid[i] === 0 ? 1 : 0
   const nearest = edt2dNearest(grid, width, height)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -211,13 +238,12 @@ export function signedDistance(
       const cy = (c - cx) / width
       let s = c
       let best = Infinity
-      for (let oy = -R; oy <= R; oy++) {
-        const yy = cy + oy
-        if (yy < 0 || yy >= height) continue
-        for (let ox = -R; ox <= R; ox++) {
-          const xx = cx + ox
-          if (xx < 0 || xx >= width) continue
-          const q = yy * width + xx
+      const minX = Math.max(0, cx - R)
+      const maxX = Math.min(width - 1, cx + R)
+      const maxY = Math.min(height - 1, cy + R)
+      for (let yy = Math.max(0, cy - R); yy <= maxY; yy++) {
+        const row = yy * width
+        for (let q = row + minX; q <= row + maxX; q++) {
           if (!isSeed[q]) continue
           const qx = x - ex[q]
           const qy = y - ey[q]

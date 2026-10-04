@@ -120,7 +120,7 @@ function createElementClass(): CustomElementConstructor {
       this.mutations.observe(this, { childList: true, subtree: true, characterData: true, attributes: true })
       if (!this.badge) {
         const options = this.collect()
-        if (options) this.badge = new Badge(this.container, options)
+        if (options) this.createBadge(options)
       }
     }
 
@@ -164,7 +164,16 @@ function createElementClass(): CustomElementConstructor {
         return
       }
       if (this.badge) this.badge.setOptions(options)
-      else this.badge = new Badge(this.container, options)
+      else this.createBadge(options)
+    }
+
+    private createBadge(options: BadgeOptions): void {
+      const badge = new Badge(this.container, options)
+      this.badge = badge
+      // Destruction rejects the core readiness promise without firing onError.
+      // Forward that rejection so disconnecting an unready element cannot hang
+      // callers awaiting the element's own initial-render promise.
+      badge.ready.then(this.readyResolve, this.readyReject)
     }
 
     private collect(): BadgeOptions | null {

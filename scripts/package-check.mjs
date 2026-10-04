@@ -1,12 +1,34 @@
 // Run after pnpm build: exercise the package exports without a browser DOM.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { readFile, access } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { renderToString } from 'react-dom/server'
 import { createElement } from 'react'
 import { renderToString as renderVue } from 'vue/server-renderer'
 import { createSSRApp, h } from 'vue'
 
 const require = createRequire(import.meta.url)
+const packageRoot = new URL('./', pathToFileURL(require.resolve('badgecraft/package.json')))
+const manifest = JSON.parse(await readFile(new URL('package.json', packageRoot), 'utf8'))
+// Check every runtime and declaration target, including condition branches that
+// this Node process does not select (notably CommonJS declaration files).
+async function checkTargets(value) {
+  if (typeof value === 'string') {
+    assert.ok(value.startsWith('./'), `local export target: ${value}`)
+    await access(new URL(value, packageRoot))
+  } else {
+    for (const child of Object.values(value)) await checkTargets(child)
+  }
+}
+await checkTargets(manifest.exports)
+for (const file of ['dist/react.js', 'dist/react.cjs']) {
+  assert.match(await readFile(new URL(file, packageRoot), 'utf8'), /^['"]use client['"];/,
+    `${file} retains the React Server Components client boundary`)
+}
+const { renderBadge } = await import('badgecraft/node')
+assert.equal(typeof renderBadge, 'function')
+console.log('✓ All export targets, declaration branches, Node import, and React client boundaries')
 for (const name of ['badgecraft', 'badgecraft/react', 'badgecraft/vue', 'badgecraft/element']) {
   await import(name)
   require(name)

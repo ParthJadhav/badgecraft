@@ -135,7 +135,7 @@ export interface ReliefOptions {
   domeWidth?: number
   /** Smoothing of the height field in pixels at 512px resolution (default 0.9). */
   smoothing?: number
-  /** Ambient-occlusion strength (0..1, default 0.7). */
+  /** Ambient-occlusion strength (0..1, default 0.45). */
   ao?: number
 }
 

@@ -108,13 +108,23 @@ interface GpuEntry {
 }
 
 // Uploaded textures shared by every badge showing the same artwork.
-const gpuCache = new Map<string, GpuEntry>()
+const gpuCaches = new WeakMap<Renderer, Map<string, GpuEntry>>()
+
+function mapsCache(renderer: Renderer): Map<string, GpuEntry> {
+  let cache = gpuCaches.get(renderer)
+  if (!cache) {
+    cache = new Map()
+    gpuCaches.set(renderer, cache)
+  }
+  return cache
+}
 
 export async function acquireMaps(
   renderer: Renderer,
   key: string,
   produce: () => Promise<BakeOutput>,
 ): Promise<MapsHandle> {
+  const gpuCache = mapsCache(renderer)
   let entry = gpuCache.get(key)
   // Textures from before a context loss are gone; start over.
   if (entry?.textures && entry.generation !== renderer.generation) entry = undefined
@@ -146,6 +156,7 @@ export async function acquireMaps(
 }
 
 export function releaseMaps(renderer: Renderer, handle: MapsHandle): void {
+  const gpuCache = mapsCache(renderer)
   const entry = handle.entry
   entry.refs--
   if (entry.refs > 0) return

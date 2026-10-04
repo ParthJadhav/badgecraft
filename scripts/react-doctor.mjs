@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const result = spawnSync("npx", ["--yes", "react-doctor@latest", ".", "--yes", "--scope", "full", "--no-cache", "--json"], {
@@ -24,7 +25,14 @@ writeFileSync(new URL("report.json", output), JSON.stringify(report, null, 2) + 
 for (const finding of report.diagnostics ?? []) {
   console.log(`${finding.filePath}:${finding.line} ${finding.severity} ${finding.plugin}/${finding.rule}: ${finding.message}`);
 }
-const projects = report.projects ?? [];
+// Source references deliberately include package.json. Doctor discovers them as
+// projects despite artifacts/** being ignored, then reports zero analyzed files.
+// Require complete scans of live projects, not saved measurement snapshots.
+const artifacts = resolve(root, "artifacts");
+const projects = (report.projects ?? []).filter(project => {
+  const location = relative(artifacts, resolve(project.directory));
+  return location === ".." || location.startsWith(".." + sep) || isAbsolute(location);
+});
 const complete = report.ok === true && report.mode === "full" && report.reactDetected === true && projects.length > 0 &&
   projects.every((project) => project.complete === true && project.analyzedFileCount > 0 && project.skippedChecks?.length === 0);
 const perfect = report.summary?.score === 100 && projects.every((project) => project.score?.score === 100);

@@ -47,8 +47,8 @@ export async function renderBadge(svg, options = {}) {
         const badge = new Badgecraft(document.getElementById('badge'), { ...badgeOptions, svg, idle: 'none', interaction: 'none' })
         try {
           await badge.ready
-          // toDataURL forces a synchronous draw of the settled pose.
-          badge.toDataURL()
+          // ready resolves after the initial pose is drawn. Serializing that
+          // canvas here would encode an unused PNG before the actual export.
           const canvas = document.createElement('canvas')
           canvas.width = canvas.height = size
           const ctx = canvas.getContext('2d')

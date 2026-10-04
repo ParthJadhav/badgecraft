@@ -17,6 +17,9 @@ try {
   const [packed] = JSON.parse(run(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', temp], root))
   const paths = packed.files.map((file) => file.path)
   for (const path of ['dist/index.js', 'dist/index.cjs', 'dist/index.d.ts', 'dist/index.d.cts', 'dist/cli-browser.js', 'cli/index.mjs', 'cli/render.mjs', 'cli/render.d.ts', 'cli/studio.mjs', 'dist/studio/studio.html', 'dist/studio/index.html', 'dist/studio/logos/google.svg', 'LICENSE', 'README.md']) assert.ok(paths.includes(path), `${path} is shipped`)
+  for (const path of ['AGENTS.md', 'docs/api.md', 'docs/development.md', 'docs/examples.tsx', 'docs/releasing.md']) {
+    assert.ok(paths.includes(path), `agent and API documentation is shipped: ${path}`)
+  }
   for (const path of paths) assert.ok(!/^(src|test|scripts|playground|artifacts|\.github)\//.test(path), `no private development file: ${path}`)
   assert.ok(!paths.includes('docs/product-opportunities.md'), 'internal roadmap is excluded')
   // Windows has no POSIX executable bits; npm creates a .cmd shim there.
@@ -80,6 +83,12 @@ void [createBadge, ReactBadge, VueBadge, options];
   const tsc = join(root, 'node_modules/typescript/bin/tsc')
   run(process.execPath, [tsc, '--noEmit', '--strict', '--skipLibCheck', '--module', 'NodeNext', '--target', 'ES2022', 'consumer.mts', 'consumer.cts'])
   run(process.execPath, [tsc, '--noEmit', '--strict', '--skipLibCheck', '--module', 'ESNext', '--moduleResolution', 'Bundler', '--target', 'ES2022', 'consumer.mts'])
+  // The maintained examples must also work against installed declarations,
+  // independently of repository aliases that resolve browser imports to src.
+  copyFileSync(join(installed, 'docs/examples.tsx'), join(temp, 'examples.tsx'))
+  for (const resolution of [['--module', 'NodeNext'], ['--module', 'ESNext', '--moduleResolution', 'Bundler']]) {
+    run(process.execPath, [tsc, '--noEmit', '--strict', '--skipLibCheck', '--target', 'ES2022', '--jsx', 'react-jsx', ...resolution, 'examples.tsx'])
+  }
   console.log('✓ Published TypeScript declarations under NodeNext (ESM/CJS) and Bundler resolution')
   const artifacts = resolve(root, 'artifacts/release')
   mkdirSync(artifacts, { recursive: true })

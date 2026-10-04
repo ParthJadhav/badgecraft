@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.1
+
+- Add hashed, read-only source snapshots with `perf:baseline create` and `verify`. Guard A/B runs against source or fixture drift and report overwrites, expand pure-bake comparisons to three artwork fixtures, and split GPU relief diagnostics into back, front and wall passes.
+- Reduce nearest-point distance-transform and blur copying work for larger bakes, and skip distance/blur calculations for exactly empty enamel insets. Preserve complete output bytes across three measured fixture families.
+- Reduce relief-bake allocations by reusing blur scratch buffers and select ridge medians without sorting the whole sample list. Reuse material uniform packing buffers during redraws, and scope GPU map caches to their owning renderer.
+- Skip frame tasks removed by an earlier callback in the same animation batch. Repair the performance fixture import and add paired pure-bake timing with byte-equivalence checks.
+- Wait for a positive-size fallback draw before initial readiness, redraw current fallback settings for snapshots, and reject `toBlob()` encoding failures through its promise. Reject pending custom-element readiness on disconnect and avoid an unused PNG encode during Node export.
+- Add `verify:browser` and `verify:all` for sequential Chrome and installed-package validation. Check all export targets, declaration branches and React client boundaries, and require docs checks in package CI.
+
+- Add a distributed agent guide, a source ownership map, lifecycle and API contracts, typed integration examples, and a development verification guide. Check local documentation links, package inclusion and public TypeScript examples during verification.
+- Clarify that `ready` waits for the first render, updates replace nested option objects, and snapshots do not wait for later asynchronous bakes or environment loads. Separate map quality from image encoding and exported dimensions.
+- Replace outdated headline speed claims with reproducible measurement guidance and identify earlier performance and quality reports as historical evidence. Correct Studio export sizes and version-independent release artifact instructions.
+
 ## 0.3.0
 
 - Rename the package from `metallic-badge` to `badgecraft`, since finishes now go well beyond metal. Install `badgecraft`, import `Badgecraft` (formerly `MetallicBadge`) from `badgecraft`, `badgecraft/react`, or `badgecraft/vue`, and use `<badge-craft>` in HTML (`defineBadgecraft` registers it under another tag). The CLI is `npx badgecraft`, its default output is `<input>.badge.png`, and it reads `BADGECRAFT_CHROME_PATH` (`METALLIC_BADGE_CHROME_PATH` still works). Saved Studio drafts carry over.

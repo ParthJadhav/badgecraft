@@ -1,12 +1,12 @@
 # badgecraft
 
-Turn **any SVG** into a physically based, interactive **3D badge** in metal, enamel, candy paint, glitter, pearl or holographic finishes, like the Apple Fitness award medals. Strokes become polished metal wires, fills become glossy enamel, and the whole thing is lit by a real PBR material system: metalness, roughness, clear-coat, image-based reflections, iridescence, metallic flakes and brushed metal.
+Turn **static SVG artwork** into a physically based, interactive **3D badge** in metal, enamel, candy paint, glitter, pearl or holographic finishes, like the Apple Fitness award medals. Strokes become polished metal wires, fills become glossy enamel, and the whole thing is lit by a real PBR material system: metalness, roughness, clear-coat, image-based reflections, iridescence, metallic flakes and brushed metal.
 
 Works with **React**, **Vue**, as a **Web Component** (Svelte, Angular, Solid, Astro, plain HTML), or from vanilla JS.
 
 **[Open the web Studio](https://parthjadhav.github.io/badgecraft/studio.html)** · Upload an SVG, tweak its materials and lighting, then download a PNG or copy code for your site.
 
-![Gallery](https://cdn.jsdelivr.net/npm/badgecraft@0.3.0/docs/gallery.jpg)
+![Gallery](https://cdn.jsdelivr.net/npm/badgecraft@0.3.1/docs/gallery.jpg)
 
 ```tsx
 import { Badgecraft } from 'badgecraft/react'
@@ -17,7 +17,7 @@ import { Badgecraft } from 'badgecraft/react'
 - **Any SVG in:** paths, text, gradients, `<use>`/`<symbol>`, `<style>` classes, clip paths, masks, `currentColor`, embedded images. The browser's own SVG renderer is used, so what you see in the SVG is what gets sculpted.
 - **Real materials:** GGX microfacet specular with multi-scattering, split-sum image-based lighting, clear-coat, thin-film iridescence, sparkle flakes and brushed metal. 23 presets (gold, rose-gold, silver, chrome, copper, candy, glitter, pearl, holographic…) or fully custom.
 - **Real 3D:** the relief is displaced geometry with a rounded edge and a back plate. Tilt it on hover, drag-spin it with inertia, or call `spin()`.
-- **Fast:** about 27 KB gzipped with no browser runtime dependencies. The Node CLI uses `playwright-core`. One shared WebGL2 context for any number of badges, and baking runs in a Web Worker. 57 badges render in about 0.3 s on an Apple M-series laptop.
+- **Shared rendering:** no browser runtime dependencies in the core renderer. Badges share a WebGL2 context, identical artwork shares baked maps and GPU textures, and baking uses a bounded Web Worker pool with a main-thread fallback. Static settled badges stop drawing. See [performance measurement](docs/performance.md) for reproducible workloads and historical results.
 - **Safe everywhere:** SSR-safe imports, a sized placeholder on the server, a flat SVG fallback without WebGL2, `prefers-reduced-motion` respected, and badges exposed as `role="img"`.
 
 ## Install
@@ -27,7 +27,7 @@ npm install badgecraft
 # or: pnpm add badgecraft / yarn add badgecraft / bun add badgecraft
 ```
 
-Node.js 22+ is required for installation and the CLI. React (≥17) and Vue (≥3.3) are optional peer dependencies. Only install the one you use. Google Chrome is needed only for CLI/Node image exports.
+The npm package declares Node.js 22+ for tooling and the CLI; browser rendering runs in the visitor’s browser. React (≥17) and Vue (≥3.3) are optional peer dependencies. Only install the one you use. Google Chrome is needed only for CLI/Node image exports.
 
 ## Web Studio
 
@@ -42,7 +42,7 @@ npx badgecraft studio --port 8080
 ```
 
 Open the printed URL. Upload, drop, or paste an SVG; adjust metal, enamel, relief,
-lighting, frame, and pose; export a transparent PNG at 512, 1024, or 2048 pixels.
+lighting, frame, and pose; export a transparent PNG at 128, 256, 512, 1024, or 2048 pixels.
 Copy the finished recipe as React, Vue, Web Component, vanilla JS, or plain HTML
 with a CDN import. Artwork and saved drafts stay in your browser.
 
@@ -63,7 +63,7 @@ lighting, frame, background, and pose controls. It works with local files or pip
 SVG markup, without uploading artwork. Use `--help` for all flags.
 
 For scripted exports, import `renderBadge` from `badgecraft/node`.
-See the [CLI and Node API guide](https://unpkg.com/badgecraft@0.3.0/docs/cli.md) for setup, examples, and limitations.
+See the [CLI and Node API guide](docs/cli.md) for setup, examples, and limitations.
 
 ## Usage
 
@@ -73,7 +73,7 @@ Paste this into an HTML page served by your site. Replace `src` with your SVG UR
 the custom element handles rendering and interaction.
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/badgecraft@0.3.0/dist/element.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/badgecraft@0.3.1/dist/element.js"></script>
 <badge-craft
   src="/awards/star.svg"
   metal="gold"
@@ -112,7 +112,7 @@ export function Award() {
 }
 ```
 
-Props are the [options](#options) plus `size` (number = px, or any CSS length), `alt`, `className`, `style` and any `div` attribute. Changing props is cheap: only what changed is recomputed.
+Props are the [options](#options) plus `size` (number = px, or any CSS length), `alt`, `className`, `style` and `div` attributes. The core compares options and reuses baked maps when possible; artwork and sculpting changes require asynchronous work.
 
 ### Vue 3
 
@@ -226,6 +226,8 @@ Annotate SVG elements (or groups) with data attributes:
 | `padding`             | space around the badge for tilting (fraction of canvas)                   | `0.06`      |
 | `onReady` / `onError` | callbacks                                                                 |             |
 
+See [API and lifecycle contracts](docs/api.md) for update semantics, snapshot timing, framework handles, input boundaries and fallback behavior.
+
 Instance methods (also on the React ref, Vue ref and custom element): `spin(turns = 1)`, `glint()`, `toDataURL(type?, quality?)` and `toBlob(type?, quality?)`. The vanilla class adds `update(partial)`, `setOptions(all)`, `destroy()`, and `ready`, a promise that resolves after the first draw and rejects if the artwork can't be loaded or baked.
 
 Destroying a badge before its first draw rejects `ready` with an `AbortError`. Destruction cancels callbacks from pending work. `spin()` and `glint()` respect reduced motion and locked badges. Nonfinite numeric options use safe defaults; bounded material and geometry values are clamped.
@@ -302,9 +304,9 @@ The goal was photoreal metal for **arbitrary** SVGs, cheap enough to show dozens
 | Approach                                              | Verdict                                                                                                                                                                                                                                        |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CSS / SVG lighting filters (`feSpecularLighting`)     | Tiny and SSR-able, but not physically based: no environment reflections, and it looks like a 2010-era bevel.                                                                                                                                  |
-| three.js `SVGLoader` + `ExtrudeGeometry` + `MeshPhysicalMaterial` | Real PBR out of the box, but ~150 KB gzip. Triangulating arbitrary SVGs (strokes, holes, self-intersections, text) is fragile, there's no control over a cloisonné wire profile, and one context per badge hits the browser's ~16 WebGL-context limit. |
+| three.js `SVGLoader` + `ExtrudeGeometry` + `MeshPhysicalMaterial` | A general 3D engine offers PBR materials; SVG triangulation and custom cloisonné wire profiles require additional work. A per-badge renderer would also multiply WebGL contexts. |
 | WebGPU                                                | The future, but not yet available everywhere.                                                                                                                                                                                                 |
-| **Chosen: SVG → distance-field relief bake + custom WebGL2 PBR** | **Robust for any SVG** (the browser rasterises it), **exact control** over the look, **~27 KB**, **one shared context** for unlimited badges, universal WebGL2 support.                                                                        |
+| **Chosen: SVG → distance-field relief bake + custom WebGL2 PBR** | The browser rasterises self-contained artwork; the bake controls relief, one shared WebGL2 context serves the badges, and capability fallbacks are explicit. Workload size is limited by memory and rendering cost.                                                                        |
 
 How it works:
 
@@ -319,7 +321,7 @@ How it works:
 - `quality: 'auto'` bakes at roughly the badge's device-pixel size (256–1024 px) and re-bakes only if the badge grows a lot.
 - Static badges draw once. Only moving badges (hover, drag, spin, idle) draw per frame, and idle animation pauses off-screen.
 - Reflection highlights and flakes are filtered at pixel scale to reduce shimmer. The mirror environment level skips convolution; rough reflections still use the cached GGX mip chain. These refinements add no textures or draw passes.
-- Material, lighting and pose changes are just uniforms, so they're free to animate. Artwork and relief changes trigger a re-bake: about 5–15 ms of main-thread work (the browser rasterises the SVG), then the distance-field bake in a Web Worker (~75–100 ms at 512 px, ~0.4 s at 1024 px on an M-series laptop).
+- Material and pose changes reuse baked maps. Environment changes may load and filter lighting resources. Artwork and relief changes trigger browser rasterization and distance-field baking. Cost depends on artwork, resolution, cache state, browser and hardware; use paired measurements for a speed claim.
 
 ## Limitations
 
@@ -356,33 +358,36 @@ The site's examples use the Apple, Atlassian, Google, and Meta logo marks in
 `playground/fixtures/`, which the render-quality baselines depend on; neither is
 part of the published site.
 
-![Studio](https://cdn.jsdelivr.net/npm/badgecraft@0.3.0/docs/studio.jpg)
+![Studio](https://cdn.jsdelivr.net/npm/badgecraft@0.3.1/docs/studio.jpg)
 
 ```sh
 pnpm install
-pnpm dev             # playground at http://localhost:5199 (landing, studio, React, Vue, Web Component)
+pnpm dev             # source playground; open the printed address
 pnpm test            # unit tests (distance transforms, bake)
 pnpm test:browser    # end-to-end checks in installed Google Chrome
 pnpm test:studio     # import, drafts, code, clipboard, export and mobile workflows
 pnpm test:bugbash    # adversarial API, loading, lifecycle and fallback regressions
 pnpm test:package    # build + ESM/CJS imports and React/Vue SSR checks
+pnpm test:docs       # local links, packaged guides, typed public API examples (build first)
 pnpm test:cli        # real Chrome CLI and Node API export regressions
-pnpm test:tarball    # install/test the actual npm tarball in a clean project
+pnpm test:tarball    # install/test the built npm tarball in a clean project (build first)
 pnpm test:quality artifacts/reference # capture 108 reference images before a render edit
 pnpm test:quality artifacts/current artifacts/reference # compare after the edit
 pnpm benchmark       # five Chrome runs: timing, triangles, long tasks, idle/context checks
 pnpm perf:profile artifacts/profile # phase timings, GPU queries, CPU profiles, frame pacing
 pnpm typecheck
 pnpm doctor          # full React Doctor scan; complete 100/100 required
-pnpm verify          # types, unit tests, package build/SSR, CLI checks, Doctor 100
+pnpm verify          # types, unit tests, package build/SSR, docs, CLI checks, Doctor 100
+pnpm verify:browser  # build + browser, source/built Studio and bugbash (sequential)
+pnpm verify:all      # verify + verify:browser + clean installed-tarball checks
 pnpm build           # ESM + CJS + .d.ts + CLI renderer into dist/
-pnpm build:studio    # build the gallery and Studio into dist/studio/
+pnpm build:studio    # build the landing page and Studio into dist/studio/
 ```
 
-See [profiling and paired A/B comparisons](https://unpkg.com/badgecraft@0.3.0/docs/performance.md) for baseline
+See [profiling and paired A/B comparisons](docs/performance.md) for baseline
 snapshots, measurement boundaries, raw evidence, and quality checks.
 
-Maintainers: see [release setup and publishing](https://github.com/ParthJadhav/badgecraft/blob/main/docs/releasing.md).
+Maintainers: start with [AGENTS.md](AGENTS.md), [development and verification](docs/development.md), and [release setup and publishing](docs/releasing.md).
 
 ## License
 

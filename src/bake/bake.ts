@@ -10,6 +10,7 @@
 
 import { edt2dNearest, INF, insideDistance, signedDistance } from './edt'
 import { fastBlur, gaussianBlur, maskedBlur, sampleBilinear } from './filters'
+import { upperMedian } from './median'
 
 export interface BakeParams {
   /** Maximum relief height (fraction of size). */
@@ -225,10 +226,18 @@ export function bake(input: BakeInput): BakeOutput {
   }
 
   const up = new Float32Array(n)
-  for (let i = 0; i < n; i++) up[i] = Math.min(1, wire[i] + raisedF[i])
+  let hasInset = false
+  for (let i = 0; i < n; i++) {
+    up[i] = Math.min(1, wire[i] + raisedF[i])
+    if (!hasInset && inset[i] > 0) hasInset = true
+  }
   const dUp = insideDistance(up, size, size, size * 0.16)
   // Smooth the pool distance so domes don't crease along the medial axis.
-  const dIn = maskedBlur(insideDistance(inset, size, size, domePx * 1.5), inset, size, size, Math.max(1, domePx * 0.3))
+  // Embossed artwork has no enamel pools. The full transform and masked blurs
+  // would produce precisely zeros; avoid that work without changing any maps.
+  const dIn = hasInset
+    ? maskedBlur(insideDistance(inset, size, size, domePx * 1.5), inset, size, size, Math.max(1, domePx * 0.3))
+    : new Float32Array(n)
   // The estimated medial radius is a slowly varying property of the wire.
   // Filter it at a consistent object-space scale so raster-sized fluctuations
   // do not turn smooth circular wires into rippled metal highlights.
@@ -239,8 +248,7 @@ export function bake(input: BakeInput): BakeOutput {
   for (let i = 0; i < n; i++) {
     if (wire[i] > 0.5 && dUp[i] > 0.75 * wLocal[i] && wLocal[i] > 0.5) ridge.push(wLocal[i])
   }
-  ridge.sort((a, b) => a - b)
-  const wMedian = ridge.length > 8 ? ridge[ridge.length >> 1] : 0
+  const wMedian = ridge.length > 8 ? upperMedian(ridge) : 0
   const tubeScale = wMedian > 0 ? (TUBE_ASPECT * wMedian) / size / Math.max(0.05, 1 - floor) : Infinity
   const heightScale = Math.max(params.depth * 0.2, Math.min(params.depth, tubeScale))
   // Wires thinner than typical are proportionally lower, so every wire stays round.

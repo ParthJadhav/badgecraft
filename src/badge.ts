@@ -174,7 +174,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     return this.canvas.toDataURL(type, quality)
   }
 
-  toBlob(type = 'image/png', quality?: number): Promise<Blob | null> {
+  async toBlob(type = 'image/png', quality?: number): Promise<Blob | null> {
     this.renderNow()
     return new Promise((resolve) => this.canvas.toBlob(resolve, type, quality))
   }
@@ -273,7 +273,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         if (token !== this.bakeToken || this.destroyed) return
         this.fallbackImage = image
         this.paintFallback()
-        this.markReady()
         return
       }
       const { bake, bakeKey } = this.resolved
@@ -357,14 +356,16 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
 
   private paintFallback(): void {
     const img = this.fallbackImage
-    if (!img) return
+    if (!img || this.destroyed) return
     const { width, height } = this.canvas
+    if (width <= 0 || height <= 0) return
     this.ctx.clearRect(0, 0, width, height)
     const s = Math.min(width, height) * (1 - 2 * this.resolved.render.padding)
     const scale = s / Math.max(img.naturalWidth, img.naturalHeight)
     const w = img.naturalWidth * scale
     const h = img.naturalHeight * scale
     this.ctx.drawImage(img, (width - w) / 2, (height - h) / 2, w, h)
+    this.markReady()
   }
 
   // ---------------------------------------------------------------- drawing
@@ -376,7 +377,11 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
 
   private renderNow(): void {
     const r = this.renderer
-    if (!r || !this.maps || !this.env || this.destroyed || r.contextLost) return
+    if (!r) {
+      this.paintFallback()
+      return
+    }
+    if (!this.maps || !this.env || this.destroyed || r.contextLost) return
     if (this.canvas.width <= 0) return
     const s = this.resolved.render
     const rad = Math.PI / 180
