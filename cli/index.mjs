@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs'
 import { readFile, writeFile, mkdir, lstat, stat } from 'node:fs/promises'
 import { resolve, parse, extname, dirname } from 'node:path'
 import { renderBadge } from './render.mjs'
+import { exportLimits as limits, svgTooLarge } from './shared.mjs'
 
 const help = `badgecraft — turn an SVG into a badge image
 
@@ -15,7 +16,7 @@ Usage:
 
 Options:
   -o, --output <path>         Output file (default: <input>.badge.png); - for stdout
-  -s, --size <pixels>         Square image size, 16–2048 (default: 1024)
+  -s, --size <pixels>         Square image size, ${limits.size.min}–${limits.size.max} (default: ${limits.size.default})
   -m, --metal <preset>        Metal preset (default: gold)
       --base <preset>         Backplate material (default: onyx)
       --enamel <preset>       Fill material (default: enamel)
@@ -26,7 +27,7 @@ Options:
       --color <color>         SVG currentColor (default: white)
       --format <format>       png, webp, jpeg (default: inferred from output)
       --quality <number>      PNG/WebP/JPEG relief resolution, 64–2048 (default: auto)
-      --image-quality <0–1>   WebP/JPEG encoding quality (default: 0.92)
+      --image-quality <0–1>   WebP/JPEG encoding quality (default: ${limits.imageQuality.default})
       --pitch <degrees>       Pitch, -89–89 (default: -5)
       --yaw <degrees>         Yaw, -180–180 (default: -8)
       --roll <degrees>        Roll, -180–180 (default: 0)
@@ -34,7 +35,7 @@ Options:
       --no-shadow             Disable the drop shadow
       --chrome-path <path>    Google Chrome executable (or BADGECRAFT_CHROME_PATH)
       --no-sandbox            Disable Chrome sandbox in restricted containers only
-      --timeout <ms>          Startup/render timeout, 100–300000 (default: 60000)
+      --timeout <ms>          Startup/render timeout, ${limits.timeout.min}–${limits.timeout.max} (default: ${limits.timeout.default})
   -f, --force                 Overwrite an existing output file
       --list-presets          List material presets
   -h, --help                  Show this help
@@ -80,7 +81,7 @@ async function main() {
   if (input !== '-' && output !== '-' && resolve(input) === resolve(output)) throw new Error('The output path must differ from the input SVG.')
   const extension = extname(output).slice(1).toLowerCase()
   const format = args.format ?? (output === '-' || !extension ? 'png' : extension === 'jpg' ? 'jpeg' : extension)
-  if (!['png', 'webp', 'jpeg'].includes(format)) throw new Error('Use a .png, .webp, or .jpg output path, or --format png|webp|jpeg.')
+  if (!limits.formats.includes(format)) throw new Error('Use a .png, .webp, or .jpg output path, or --format png|webp|jpeg.')
   if (args.format && extension && output !== '-' && extension !== format && !(extension === 'jpg' && format === 'jpeg')) {
     throw new Error('The output extension must match --format.')
   }
@@ -92,9 +93,9 @@ async function main() {
     options[key] = args[key]
   }
   for (const [flag, key, lo, hi, integer] of [
-    ['size', 'size', 16, 2048, true], ['quality', 'quality', 64, 2048, true],
-    ['image-quality', 'imageQuality', 0, 1, false], ['exposure', 'exposure', 0, 16, false],
-    ['timeout', 'timeout', 100, 300000, true],
+    ['size', 'size', limits.size.min, limits.size.max, true], ['quality', 'quality', 64, 2048, true],
+    ['image-quality', 'imageQuality', limits.imageQuality.min, limits.imageQuality.max, false], ['exposure', 'exposure', 0, 16, false],
+    ['timeout', 'timeout', limits.timeout.min, limits.timeout.max, true],
   ]) if (args[flag] !== undefined) options[key] = number(args[flag], flag, lo, hi, integer)
   for (const key of ['pitch', 'yaw', 'roll']) if (args[key] !== undefined) {
     options.pose ??= {}
@@ -110,7 +111,7 @@ async function main() {
   let bytes = 0
   for await (const chunk of input === '-' ? process.stdin : createReadStream(input)) {
     bytes += chunk.length
-    if (bytes > 10 * 1024 * 1024) throw new Error('SVG exceeds the 10 MiB input limit.')
+    if (bytes > limits.svgBytes) throw new Error(svgTooLarge)
     chunks.push(chunk)
   }
   const svg = Buffer.concat(chunks).toString('utf8')
@@ -133,7 +134,7 @@ async function main() {
   } else {
     await mkdir(dirname(resolve(output)), { recursive: true })
     await writeFile(output, image, { flag: args.force ? 'w' : 'wx' })
-    process.stderr.write(`Created ${output} (${options.size ?? 1024} × ${options.size ?? 1024}, ${format.toUpperCase()})\n`)
+    process.stderr.write(`Created ${output} (${options.size ?? limits.size.default} × ${options.size ?? limits.size.default}, ${format.toUpperCase()})\n`)
   }
 }
 

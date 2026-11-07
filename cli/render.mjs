@@ -1,18 +1,18 @@
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
-import { chromePathFromEnv } from './chrome.mjs'
+import { chromePathFromEnv, exportLimits as limits, svgTooLarge } from './shared.mjs'
 
 /** Render SVG markup with the same WebGL2 renderer used by the browser library. */
 export async function renderBadge(svg, options = {}) {
-  const { size = 1024, format = 'png', background, imageQuality = 0.92,
-    timeout = 60000, executablePath = chromePathFromEnv(),
+  const { size = limits.size.default, format = 'png', background, imageQuality = limits.imageQuality.default,
+    timeout = limits.timeout.default, executablePath = chromePathFromEnv(),
     sandbox = true, ...badgeOptions } = options
   if (typeof svg !== 'string' || !svg.trim().startsWith('<')) throw new Error('Expected SVG markup.')
-  if (Buffer.byteLength(svg) > 10 * 1024 * 1024) throw new Error('SVG exceeds the 10 MiB input limit.')
-  if (!Number.isInteger(size) || size < 16 || size > 2048) throw new Error('size must be an integer from 16 to 2048.')
-  if (!['png', 'webp', 'jpeg'].includes(format)) throw new Error('format must be png, webp, or jpeg.')
-  if (!Number.isFinite(timeout) || timeout < 100 || timeout > 300000) throw new Error('timeout must be from 100 to 300000 milliseconds.')
-  if (!Number.isFinite(imageQuality) || imageQuality < 0 || imageQuality > 1) throw new Error('imageQuality must be from 0 to 1.')
+  if (Buffer.byteLength(svg) > limits.svgBytes) throw new Error(svgTooLarge)
+  if (!Number.isInteger(size) || size < limits.size.min || size > limits.size.max) throw new Error(`size must be an integer from ${limits.size.min} to ${limits.size.max}.`)
+  if (!limits.formats.includes(format)) throw new Error('format must be png, webp, or jpeg.')
+  if (!Number.isFinite(timeout) || timeout < limits.timeout.min || timeout > limits.timeout.max) throw new Error(`timeout must be from ${limits.timeout.min} to ${limits.timeout.max} milliseconds.`)
+  if (!Number.isFinite(imageQuality) || imageQuality < limits.imageQuality.min || imageQuality > limits.imageQuality.max) throw new Error(`imageQuality must be from ${limits.imageQuality.min} to ${limits.imageQuality.max}.`)
   if (background !== undefined && typeof background !== 'string') throw new Error('background must be a CSS color.')
   // Image URLs are deliberately unsupported: conversions must not make network requests.
   if (badgeOptions.environment !== undefined && !['studio', 'soft', 'sunset', 'night', 'neon'].includes(badgeOptions.environment)) {
