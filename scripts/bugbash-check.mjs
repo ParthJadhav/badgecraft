@@ -126,9 +126,9 @@ try {
     // Restoring the WebGL context starts an asynchronous bake and environment
     // upload. Wait for their actual completion, including on slower CI GPUs.
     const deadline = performance.now() + 5000
-    while ((!b.maps || !b.env || b.maps.entry.generation !== renderer.generation) && performance.now() < deadline) await wait(25)
+    while ((!b.maps || !b.env || b.maps.value.generation !== renderer.generation) && performance.now() < deadline) await wait(25)
     b.toDataURL()
-    return !!b.maps && !!b.env && b.maps.entry.generation === renderer.generation && renderer.gl.getError() === renderer.gl.NO_ERROR
+    return !!b.maps && !!b.env && b.maps.value.generation === renderer.generation && renderer.gl.getError() === renderer.gl.NO_ERROR
   })
   await check('context restore during environment download', async () => {
     const fetchOriginal = window.fetch

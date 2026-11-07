@@ -162,7 +162,7 @@ export async function setup({ count, size }) {
   const extension = gl.getExtension('WEBGL_debug_renderer_info')
   return { readyMs, gpu: extension ? gl.getParameter(extension.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
     canvases: badges.length, outputSize: [badges[0].canvas.width, badges[0].canvas.height],
-    mapSizes: [...new Set(badges.map(b => b.maps.textures.size))] }
+    mapSizes: [...new Set(badges.map(b => b.maps.value.size))] }
 }
 
 const frame = () => new Promise(requestAnimationFrame)

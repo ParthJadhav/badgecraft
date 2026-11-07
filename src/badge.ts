@@ -1,7 +1,8 @@
+import type { Lease } from './cache'
 import { linearRgb } from './color'
 import { resolveOptions, type Resolved } from './options'
-import { acquireMaps, bakeSvg, mapsKey, releaseMaps, type MapsHandle } from './pipeline'
-import { Renderer, type EnvHandle } from './render/renderer'
+import { reliefMaps } from './pipeline'
+import { Renderer, type BadgeTextures, type EnvTextures } from './render/renderer'
 import { schedule, unschedule, type FrameTask } from './scheduler'
 import { loadSvgSource } from './svg/load'
 import { parseSvg } from './svg/prepare'
@@ -50,10 +51,10 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private options: BadgeOptions
   private resolved: Resolved
   private renderer: Renderer | null
-  private maps: MapsHandle | null = null
+  private maps: Lease<BadgeTextures> | null = null
   private mapSize = 0
   private pendingSize = 0
-  private env: EnvHandle | null = null
+  private env: Lease<EnvTextures> | null = null
   private fallbackImage: HTMLImageElement | null = null
   private bakeToken = 0
   private envToken = 0
@@ -187,7 +188,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (!this.isReady) this.rejectReady(new DOMException('badgecraft: destroyed before ready', 'AbortError'))
     unschedule(this)
     this.cleanups.forEach((fn) => fn())
-    if (this.maps && this.renderer) releaseMaps(this.renderer, this.maps)
+    if (this.maps && this.renderer) this.renderer.releaseBadgeTextures(this.maps)
     if (this.env && this.renderer) this.renderer.releaseEnvironment(this.env)
     this.maps = null
     this.env = null
@@ -275,15 +276,14 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         this.paintFallback()
         return
       }
-      const { bake, bakeKey } = this.resolved
-      const key = mapsKey(source, bakeKey, size)
-      if (this.maps?.key === key) return
-      const handle = await acquireMaps(this.renderer, key, () => bakeSvg(source, bake, size))
+      const maps = reliefMaps(source, this.resolved.bake, this.resolved.bakeKey, size)
+      if (this.maps?.key === maps.key) return
+      const handle = await this.renderer.acquireBadgeTextures(maps.key, maps.bake)
       if (token !== this.bakeToken || this.destroyed) {
-        releaseMaps(this.renderer, handle)
+        this.renderer.releaseBadgeTextures(handle)
         return
       }
-      if (this.maps) releaseMaps(this.renderer, this.maps)
+      if (this.maps) this.renderer.releaseBadgeTextures(this.maps)
       this.maps = handle
       this.mapSize = size
       this.invalidate()
@@ -389,8 +389,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       {
         width: this.canvas.width,
         height: this.canvas.height,
-        maps: this.maps.textures,
-        env: this.env.textures,
+        maps: this.maps.value,
+        env: this.env.value,
         materials: s.materials,
         pitch: (this.pitch.x + (s.locked ? 0 : s.pose.pitch)) * rad,
         yaw: (this.yaw.x + (s.locked ? 0 : s.pose.yaw)) * rad,

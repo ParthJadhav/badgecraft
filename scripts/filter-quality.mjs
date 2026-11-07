@@ -27,7 +27,7 @@ try {
     const level = Math.min(2, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT))
     for (const badge of badges) {
       for (const key of ['surface', 'albedo', 'weights']) {
-        gl.bindTexture(gl.TEXTURE_2D, badge.maps.textures[key])
+        gl.bindTexture(gl.TEXTURE_2D, badge.maps.value[key])
         if (gl.getTexParameter(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT) !== level) {
           throw new Error(`Incorrect filtering cap on ${key}`)
         }

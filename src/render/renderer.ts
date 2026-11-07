@@ -5,6 +5,7 @@
  */
 
 import type { BakeOutput } from '../bake/bake'
+import { SharedCache, type Lease } from '../cache'
 import { linearRgb, srgbToLinear } from '../color'
 import type { ResolvedEnvironment, ResolvedProceduralEnvironment } from '../environment'
 import type { ResolvedMaterial } from '../materials'
@@ -34,6 +35,8 @@ export interface BadgeTextures {
   indexBuffer: WebGLBuffer
   faceCount: number
   sideCount: number
+  /** `Renderer.generation` when created; resources from an earlier context are already gone. */
+  generation: number
 }
 
 export interface EnvTextures {
@@ -41,6 +44,7 @@ export interface EnvTextures {
   irr: WebGLTexture
   maxLod: number
   scale: number
+  generation: number
 }
 
 export interface DrawParams {
@@ -66,19 +70,6 @@ export interface DrawParams {
 }
 
 type Uniforms = Record<string, WebGLUniformLocation | null>
-
-interface EnvEntry {
-  refs: number
-  promise: Promise<EnvTextures>
-  textures?: EnvTextures
-  disposeTimer?: ReturnType<typeof setTimeout>
-}
-
-/** A reference to shared environment textures; release it when done. */
-export interface EnvHandle {
-  key: string
-  textures: EnvTextures
-}
 
 interface Program {
   program: WebGLProgram
@@ -145,7 +136,13 @@ export class Renderer {
   private shadowQuad!: WebGLVertexArrayObject
   private emptyVao!: WebGLVertexArrayObject
   private fbo!: WebGLFramebuffer
-  private envCache = new Map<string, EnvEntry>()
+  // GPU resources shared by every badge showing the same artwork or environment.
+  private badgeCache = new SharedCache<BadgeTextures>(4000, (t) => this.isLive(t) && this.deleteBadgeTextures(t))
+  private envCache = new SharedCache<EnvTextures>(5000, (t) => {
+    if (!this.isLive(t)) return
+    this.gl.deleteTexture(t.spec)
+    this.gl.deleteTexture(t.irr)
+  })
   private listeners = new Set<() => void>()
   // Uniform uploads consume these synchronously; reuse the packing buffers
   // across every badge/frame instead of creating four typed arrays per draw.
@@ -183,6 +180,7 @@ export class Renderer {
     this.gl = gl
     this.canvas.addEventListener('webglcontextlost', (e) => e.preventDefault())
     this.canvas.addEventListener('webglcontextrestored', () => {
+      this.badgeCache.clear()
       this.envCache.clear()
       this.init()
       this.generation++
@@ -235,6 +233,10 @@ export class Renderer {
     return this.gl.isContextLost()
   }
 
+  private isLive(resource: { generation: number }): boolean {
+    return resource.generation === this.generation && !this.gl.isContextLost()
+  }
+
   // ---------------------------------------------------------------- textures
 
   private texture(
@@ -267,7 +269,16 @@ export class Renderer {
     return tex
   }
 
-  createBadgeTextures(out: BakeOutput): BadgeTextures {
+  /** Relief textures for `key`, baked and uploaded once for every badge that shares them. */
+  acquireBadgeTextures(key: string, bake: () => Promise<BakeOutput>): Promise<Lease<BadgeTextures>> {
+    return this.badgeCache.acquire(key, async () => this.createBadgeTextures(await bake()))
+  }
+
+  releaseBadgeTextures(lease: Lease<BadgeTextures>): void {
+    this.badgeCache.release(lease)
+  }
+
+  private createBadgeTextures(out: BakeOutput): BadgeTextures {
     const gl = this.gl
     const data = reliefMesh(out.surface, out.size)
     const mesh = gl.createVertexArray()!
@@ -290,10 +301,11 @@ export class Renderer {
       weights: this.texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, out.size, out.weights, true),
       size: out.size,
       heightScale: out.heightScale,
+      generation: this.generation,
     }
   }
 
-  deleteBadgeTextures(t: BadgeTextures): void {
+  private deleteBadgeTextures(t: BadgeTextures): void {
     const gl = this.gl
     gl.deleteVertexArray(t.mesh)
     gl.deleteBuffer(t.vertexBuffer)
@@ -306,45 +318,12 @@ export class Renderer {
   // ------------------------------------------------------------- environment
 
   /** Pre-filtered environment textures, shared and reference-counted across badges. */
-  async acquireEnvironment(env: ResolvedEnvironment): Promise<EnvHandle> {
-    const key = env.key
-    let entry = this.envCache.get(key)
-    if (!entry) {
-      const created: EnvEntry = { refs: 0, promise: this.buildEnvironment(env) }
-      created.promise.then(
-        (t) => (created.textures = t),
-        () => this.envCache.get(key) === created && this.envCache.delete(key),
-      )
-      this.envCache.set(key, created)
-      entry = created
-    }
-    entry.refs++
-    if (entry.disposeTimer) {
-      clearTimeout(entry.disposeTimer)
-      entry.disposeTimer = undefined
-    }
-    try {
-      return { key, textures: await entry.promise }
-    } catch (error) {
-      entry.refs--
-      throw error
-    }
+  acquireEnvironment(env: ResolvedEnvironment): Promise<Lease<EnvTextures>> {
+    return this.envCache.acquire(env.key, () => this.buildEnvironment(env))
   }
 
-  releaseEnvironment(handle: EnvHandle): void {
-    const entry = this.envCache.get(handle.key)
-    if (!entry || entry.textures !== handle.textures) return
-    entry.refs--
-    if (entry.refs > 0) return
-    // Kept briefly so switching back and forth (e.g. a preset picker) stays instant.
-    entry.disposeTimer = setTimeout(() => {
-      if (entry.refs > 0 || this.envCache.get(handle.key) !== entry) return
-      this.envCache.delete(handle.key)
-      if (entry.textures && !this.gl.isContextLost()) {
-        this.gl.deleteTexture(entry.textures.spec)
-        this.gl.deleteTexture(entry.textures.irr)
-      }
-    }, 5000)
+  releaseEnvironment(lease: Lease<EnvTextures>): void {
+    this.envCache.release(lease)
   }
 
   private envFormat(): { internal: number; type: number; scale: number } {
@@ -426,7 +405,7 @@ export class Renderer {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.deleteTexture(src)
-    return { spec, irr, maxLod: ENV_LEVELS - 1, scale }
+    return { spec, irr, maxLod: ENV_LEVELS - 1, scale, generation }
   }
 
   private bindTarget(tex: WebGLTexture, level: number, w: number, h: number): void {
