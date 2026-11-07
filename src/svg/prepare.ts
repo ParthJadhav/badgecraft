@@ -5,8 +5,9 @@
  * original artwork.
  */
 
-import type { BadgeMode, FrameOptions, MaterialSlot } from '../types'
-import { framePaths } from './frames'
+import { maskPasses, type MaskPass } from '../bake/masks'
+import { defaults } from '../options'
+import type { BadgeMode, MaterialSlot } from '../types'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const XLINK_NS = 'http://www.w3.org/1999/xlink'
@@ -31,14 +32,20 @@ interface ElementInfo {
   outline: Geom | null
 }
 
+/** A frame with every choice made: the outline path, artwork inset, inner ring and backplate slot. */
+export interface ResolvedFrame {
+  path: string
+  padding: number
+  innerRing: number
+  material: MaterialSlot
+}
+
 export interface PrepareOptions {
   mode: BadgeMode
   color: string
-  frame: FrameOptions | null
+  frame: ResolvedFrame | null
   /** Wire width around filled shapes as a fraction of the badge, or 'auto'. */
   outline: number | 'auto'
-  /** Outline width used when `outline` is 'auto' and the artwork calls for it. */
-  autoOutline: number
 }
 
 export interface PreparedSvg {
@@ -150,21 +157,21 @@ function inlineUses(root: Element): void {
   }
 }
 
-function composeFrame(user: Element, userBox: Box, frame: FrameOptions): Element {
+function composeFrame(user: Element, userBox: Box, frame: ResolvedFrame): Element {
   const doc = user.ownerDocument
   const root = doc.createElementNS(SVG_NS, 'svg')
   root.setAttribute('viewBox', '0 0 100 100')
-  const d = frame.path ?? framePaths[frame.shape ?? 'circle'] ?? framePaths.circle
+  const d = frame.path
 
   const plate = doc.createElementNS(SVG_NS, 'path')
   plate.setAttribute('d', d)
   plate.setAttribute('fill', '#000')
   plate.setAttribute('data-relief', 'flat')
-  plate.setAttribute('data-material', frame.material ?? 'base')
+  plate.setAttribute('data-material', frame.material)
   plate.setAttribute('data-mb-frame', '')
   root.appendChild(plate)
 
-  if (frame.innerRing && frame.innerRing > 0) {
+  if (frame.innerRing > 0) {
     const width = frame.innerRing * 100
     const s = 0.84
     const ring = doc.createElementNS(SVG_NS, 'path')
@@ -179,7 +186,7 @@ function composeFrame(user: Element, userBox: Box, frame: FrameOptions): Element
     root.appendChild(ring)
   }
 
-  const pad = Math.min(0.45, Math.max(0, frame.padding ?? 0.22)) * 100
+  const pad = frame.padding * 100
   const inner = doc.createElementNS(SVG_NS, 'svg')
   for (const attr of [...user.attributes]) {
     if (/^(xmlns(:.*)?|width|height|x|y|viewBox|preserveAspectRatio|version|baseProfile)$/.test(attr.name)) continue
@@ -215,13 +222,12 @@ function paintVisible(paint: string, opacity: string): boolean {
   return parseFloat(opacity || '1') > 0.004
 }
 
-type PassKind = 'roles' | 'slotsA' | 'slotsB' | 'albedo'
+type PassKind = MaskPass | 'albedo'
 
-function passColor(kind: PassKind, g: Geom): string {
-  const on = (b: boolean) => (b ? 'ff' : '00')
-  if (kind === 'roles') return `#${on(g.role === 'wire')}${on(g.role === 'raised')}${on(g.role === 'inset')}`
-  if (kind === 'slotsA') return `#${on(g.role === 'flat')}${on(g.slot === 'accent')}${on(g.slot === 'base')}`
-  return `#${on(g.slot === 'metal')}${on(g.slot === 'enamel')}00`
+function passColor(kind: MaskPass, g: Geom): string {
+  const names: readonly string[] = maskPasses[kind]
+  const on = (channel: number) => (names[channel] === g.role || names[channel] === g.slot ? 'ff' : '00')
+  return `#${on(0)}${on(1)}${on(2)}`
 }
 
 function buildPass(
@@ -335,7 +341,6 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
       box = [0, 0, 100, 100]
     }
 
-    // Pass 1: gather element facts with the browser's computed styles.
     const all = [...root.querySelectorAll('*')].filter((el) => !el.closest(NON_RENDERED))
     const hiddenCache = new Map<Element, boolean>()
     const isHidden = (el: Element | null): boolean => {
@@ -375,7 +380,6 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
       return { el, hidden, shape, image, hasFill, hasStroke, fillPaint, frame: !!el.closest('[data-mb-frame]') }
     })
 
-    // Resolve the mode.
     const art = raws.filter((r) => r.shape && !r.hidden && !r.frame)
     const hasStrokes = art.some((r) => r.hasStroke && attrUp(r.el, 'data-stroke-relief') !== 'none')
     const fillColors = new Set(art.filter((r) => r.hasFill && !r.image).map((r) => r.fillPaint))
@@ -390,7 +394,7 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
     const outline =
       options.outline === 'auto'
         ? mode === 'cloisonne' && !hasStrokes && fillColors.size > 1
-          ? options.autoOutline
+          ? defaults.autoOutline
           : 0
         : Math.max(0, options.outline)
 

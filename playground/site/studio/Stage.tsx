@@ -19,6 +19,7 @@ const DISCRETE_SHAPE: Array<keyof StudioState> = ['artwork', 'mode', 'frame', 'p
 const CONTINUOUS_SHAPE: Array<keyof StudioState> = [
   'custom', 'color', 'innerRing', 'framePadding', 'rim', 'outline', 'depth', 'floor', 'enamelDome', 'bevel', 'edge', 'enamelLevel', 'domeWidth', 'smoothing',
 ]
+const SHAPE = [...DISCRETE_SHAPE, ...CONTINUOUS_SHAPE]
 /** Relief map resolution while a shape slider is moving: fast enough to follow the pointer. */
 const DRAFT_QUALITY = 320
 
@@ -35,21 +36,9 @@ function useBadgeOptions(state: StudioState, library: ArtworkLibrary) {
     const clicked = DISCRETE_SHAPE.some((key) => state[key] !== settled[key])
     const dragging = !clicked && CONTINUOUS_SHAPE.some((key) => state[key] !== settled[key])
     const shapeState = clicked ? state : dragging ? drafting : settled
-    const live = currentOptions(state)
-    const shape = currentOptions(shapeState)
-    // Everything below feeds the bake; thickness and occlusion are render-time.
-    return {
-      ...live,
-      svg: artworkSource(shapeState, library),
-      mode: shape.mode,
-      color: shape.color,
-      frame: shape.frame,
-      rim: shape.rim,
-      outline: shape.outline,
-      fillHoles: shape.fillHoles,
-      relief: { ...shape.relief, thickness: live.relief?.thickness, ao: live.relief?.ao },
-      quality: dragging ? DRAFT_QUALITY : ('auto' as const),
-    }
+    const shown: StudioState = { ...state }
+    for (const key of SHAPE) Object.assign(shown, { [key]: shapeState[key] })
+    return { ...currentOptions(shown), svg: artworkSource(shown, library), quality: dragging ? DRAFT_QUALITY : ('auto' as const) }
   }, [state, settled, drafting, library])
 }
 

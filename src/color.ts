@@ -60,11 +60,3 @@ export function linearRgb(color: string | undefined, fallback?: RGB): RGB {
   const [r, g, b] = parseColor(color, fallback)
   return [srgbToLinear(r), srgbToLinear(g), srgbToLinear(b)]
 }
-
-export function toHex([r, g, b]: RGB): string {
-  const h = (v: number) =>
-    Math.round(Math.min(1, Math.max(0, v)) * 255)
-      .toString(16)
-      .padStart(2, '0')
-  return `#${h(r)}${h(g)}${h(b)}`
-}

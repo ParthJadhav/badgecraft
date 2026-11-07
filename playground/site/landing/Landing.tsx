@@ -2,6 +2,7 @@ import type { BadgeOptions, MaterialPreset } from 'badgecraft'
 import { Badgecraft } from 'badgecraft/react'
 import { useEffect, useRef, useState } from 'react'
 import { version } from '../../../package.json'
+import { CDN_ELEMENT, INSTALL } from '../shared/install'
 import { samples, type Sample } from '../shared/samples'
 import { FrameworkIcon } from '../shared/framework-icons'
 import { copyText, markReady } from '../shared/hooks'
@@ -9,7 +10,6 @@ import { ArrowIcon, CheckIcon, CodeIcon, CopyIcon, DownloadIcon, GithubIcon, Log
 import { label, swatch } from '../shared/finishes'
 
 const REPO = 'https://github.com/ParthJadhav/badgecraft'
-const INSTALL = 'npm install badgecraft'
 
 export function Landing() {
   return (
@@ -199,7 +199,7 @@ const snippets = {
   react: { label: 'React', file: 'Award.tsx', code: `import { Badgecraft } from 'badgecraft/react'\n\nexport function Award() {\n  return (\n    <Badgecraft\n      svg="/award.svg"\n      metal="gold"\n      size={200}\n      alt="Top contributor"\n    />\n  )\n}` },
   vue: { label: 'Vue', file: 'Award.vue', code: `<script setup>\nimport { Badgecraft } from 'badgecraft/vue'\n</script>\n\n<template>\n  <Badgecraft\n    svg="/award.svg"\n    metal="gold"\n    :size="200"\n    alt="Top contributor"\n  />\n</template>` },
   element: { label: 'Web Component', file: 'index.html', code: `<script type="module">\n  import 'badgecraft/element'\n</script>\n\n<badge-craft src="/award.svg" metal="gold" alt="Top contributor"\n  style="width:200px;height:200px"></badge-craft>` },
-  html: { label: 'No build', file: 'index.html', code: `<script type="module"\n  src="https://cdn.jsdelivr.net/npm/badgecraft@${version}/dist/element.js"></script>\n\n<badge-craft src="/award.svg" metal="gold" alt="Top contributor"\n  style="width:200px;height:200px"></badge-craft>` },
+  html: { label: 'No build', file: 'index.html', code: `<script type="module"\n  src="${CDN_ELEMENT}"></script>\n\n<badge-craft src="/award.svg" metal="gold" alt="Top contributor"\n  style="width:200px;height:200px"></badge-craft>` },
 } as const
 type SnippetId = keyof typeof snippets
 

@@ -2,9 +2,8 @@
 // node scripts/quality-check.mjs artifacts/quality-before
 // node scripts/quality-check.mjs artifacts/quality-after artifacts/quality-before
 // BADGE_BASELINE_DIR supports the same source snapshot as benchmark.mjs.
-import { chromium } from 'playwright'
-import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
+import { chromeFlags, launchChrome, servePlayground } from './lib/browser.mjs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve, relative, join } from 'node:path'
 import { existsSync } from 'node:fs'
@@ -18,7 +17,6 @@ const qualityOptions = JSON.parse(process.env.QUALITY_OPTIONS || '{}')
 if (!qualityOptions || typeof qualityOptions !== 'object' || Array.isArray(qualityOptions)) {
   throw new Error('QUALITY_OPTIONS must be a JSON object of badge options.')
 }
-const root = fileURLToPath(new URL('../playground', import.meta.url))
 const baseline = process.env.BADGE_BASELINE_DIR
 const fullSnapshot = baseline && existsSync(`${baseline}/src`)
 const sourceRoot = fileURLToPath(new URL('../src', import.meta.url))
@@ -34,9 +32,8 @@ const overrides = new Map(['render/shaders.ts', 'render/renderer.ts', 'environme
 ]))
 const legacyOverrides = baseline && !fullSnapshot ? new Map([...overrides].map(([target, name]) => [relative(sourceRoot, target).split('\\').join('/'), join(baseline, name)])) : new Map()
 const measuredSourceHash = snapshotHash ?? await sourceHash(sourceRoot, legacyOverrides)
-const server = await createServer({
-  configFile: `${root}/vite.config.ts`, logLevel: 'error',
-  server: { port: 5197, strictPort: true, hmr: false },
+const { server, url } = await servePlayground({
+  server: { hmr: false },
   plugins: baseline ? [{ name: 'quality-baseline', enforce: 'pre',
     load(id) {
       const path = id.split('?')[0]
@@ -51,8 +48,7 @@ const report = { schemaVersion: 2, sourceSha256: measuredSourceHash,
   legacyOverrides: Object.fromEntries(legacyOverrides), fixtures, qualityOptions, cases: [], failures: [] }
 try {
   await mkdir(output, { recursive: true })
-  await server.listen()
-  browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
+  browser = await launchChrome(chromeFlags.gpu)
   report.browser = browser.version()
   const oldReport = reference ? JSON.parse(await readFile(`${reference}/report.json`, 'utf8')) : null
   if (oldReport && oldReport.browser !== report.browser) throw new Error('Reference uses a different Chrome version; recapture it')
@@ -63,7 +59,7 @@ try {
     page.on('pageerror', error => report.failures.push(error.message))
     page.on('console', message => { if (message.type() === 'error') report.failures.push(message.text()) })
     const query = new URLSearchParams({ size: String(size), opts: JSON.stringify(qualityOptions) })
-    await page.goto(`http://localhost:5197/gallery.html?${query}`)
+    await page.goto(`${url}/gallery.html?${query}`)
     await page.waitForFunction(() => window.__ready === true)
     const renderer = await page.evaluate(() => {
       const gl = window.__badges[0].renderer?.gl

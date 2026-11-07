@@ -1,22 +1,18 @@
 // Compare texture filtering against a supersampled reference using identical
 // baked maps and geometry. Run separately from performance measurements.
-import { chromium } from 'playwright'
-import { createServer } from 'vite'
-import { fileURLToPath } from 'node:url'
 import { mkdir, writeFile } from 'node:fs/promises'
-const root = fileURLToPath(new URL('../playground', import.meta.url))
+import { chromeFlags, launchChrome, servePlayground } from './lib/browser.mjs'
 const output = process.argv[2] || 'artifacts/filter-quality'
-const server = await createServer({ configFile: `${root}/vite.config.ts`, logLevel: 'error', server: { port: 5194, strictPort: true, hmr: false } })
+const { server, url } = await servePlayground({ server: { hmr: false } })
 let browser
 try {
   await mkdir(output, { recursive: true })
-  await server.listen()
-  browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
+  browser = await launchChrome(chromeFlags.gpu)
   const page = await browser.newPage({ viewport: { width: 1400, height: 1100 } })
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
-  await page.goto('http://localhost:5194/gallery.html?size=160')
+  await page.goto(`${url}/gallery.html?size=160`)
   await page.waitForFunction(() => window.__ready)
   const result = await page.evaluate(() => {
     const badges = window.__badges.slice(0, -1) // locked artwork has no material shading
@@ -27,7 +23,7 @@ try {
     const level = Math.min(2, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT))
     for (const badge of badges) {
       for (const key of ['surface', 'albedo', 'weights']) {
-        gl.bindTexture(gl.TEXTURE_2D, badge.maps.textures[key])
+        gl.bindTexture(gl.TEXTURE_2D, badge.maps.value[key])
         if (gl.getTexParameter(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT) !== level) {
           throw new Error(`Incorrect filtering cap on ${key}`)
         }

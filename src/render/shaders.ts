@@ -1,4 +1,11 @@
 /** GLSL ES 3.00 sources. */
+import type { BrushDirection, ToneMapping } from '../types'
+
+/** `uToneMap` values understood by `toneMap()` in the badge shader. */
+export const toneMappingCodes = { neutral: 0, aces: 1, agx: 2, none: 3 } as const satisfies Record<ToneMapping, number>
+
+/** Brush direction codes in `uMatC[i].y`, decoded by the brushed-metal branch. */
+export const brushDirectionCodes = { circular: 0, radial: 1, horizontal: 2, vertical: 3 } as const satisfies Record<BrushDirection, number>
 
 const common = /* glsl */ `
 const float PI = 3.14159265359;
@@ -284,10 +291,6 @@ vec3 thinFilm(float cosTheta, float thicknessNm) {
   return 0.5 + 0.5 * cos(phase);
 }
 
-vec3 srgbToLinear(vec3 c) {
-  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
-}
-
 vec3 linearToSrgb(vec3 c) {
   c = clamp(c, 0.0, 1.0);
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
@@ -334,9 +337,9 @@ vec3 toneAgx(vec3 v) {
 }
 
 vec3 toneMap(vec3 c) {
-  if (uToneMap == 0) return toneNeutral(c);
-  if (uToneMap == 1) return toneAces(c);
-  if (uToneMap == 2) return toneAgx(c);
+  if (uToneMap == ${toneMappingCodes.neutral}) return toneNeutral(c);
+  if (uToneMap == ${toneMappingCodes.aces}) return toneAces(c);
+  if (uToneMap == ${toneMappingCodes.agx}) return toneAgx(c);
   return c;
 }
 
@@ -344,14 +347,13 @@ void main() {
   vec4 s = texture(uSurface, vUv);
   float sd = s.a;
   // The contour mesh supplies silhouette coverage through MSAA. A second
-  // distance-field alpha cut would expose cracks at the front/back seam.
-  float alpha = 1.0;
+  // distance-field alpha cut would expose cracks at the front/back seam, so the badge is opaque.
 
   vec4 w = texture(uWeights, vUv);
   w /= max(w.r + w.g + w.b + w.a, 1e-4);
 
   if (uLocked > 0.5) {
-    float line = alpha * clamp(w.r + w.a, 0.0, 1.0);
+    float line = clamp(w.r + w.a, 0.0, 1.0);
     if (line <= 0.001) discard;
     outColor = vec4(linearToSrgb(uLockedColor) * line, line);
     return;
@@ -421,9 +423,9 @@ void main() {
     vec2 p = vLocal.xy;
     float coord;
     vec2 across;
-    if (brushDir < 0.5) { coord = length(p) * 700.0; across = normalize(p + 1e-5); }
-    else if (brushDir < 1.5) { coord = atan(p.y, p.x) * 160.0; across = normalize(vec2(-p.y, p.x) + 1e-5); }
-    else if (brushDir < 2.5) { coord = p.y * 700.0; across = vec2(0.0, 1.0); }
+    if (brushDir < ${brushDirectionCodes.circular + 0.5}) { coord = length(p) * 700.0; across = normalize(p + 1e-5); }
+    else if (brushDir < ${brushDirectionCodes.radial + 0.5}) { coord = atan(p.y, p.x) * 160.0; across = normalize(vec2(-p.y, p.x) + 1e-5); }
+    else if (brushDir < ${brushDirectionCodes.horizontal + 0.5}) { coord = p.y * 700.0; across = vec2(0.0, 1.0); }
     else { coord = p.x * 700.0; across = vec2(1.0, 0.0); }
     // Streaks finer than a pixel would alias into moiré; fade them and let roughness carry the look.
     float footprint = fwidth(coord) * uPixelScale;
@@ -503,7 +505,7 @@ void main() {
   color = toneMap(color * uExposure);
   color = linearToSrgb(color);
   color += (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
-  outColor = vec4(color * alpha, alpha);
+  outColor = vec4(color, 1.0);
 }
 `
 
@@ -514,15 +516,13 @@ uniform mat4 uModel;
 uniform mat4 uViewProj;
 uniform float uZ;
 uniform float uOffset;
-uniform float uSpread;
 out vec2 vUv;
 
 void main() {
-  vec2 uv = (aUv - 0.5) * uSpread + 0.5;
-  vec3 p = vec3(uv.x - 0.5, 0.5 - uv.y, uZ);
+  vec3 p = vec3(aUv.x - 0.5, 0.5 - aUv.y, uZ);
   vec4 w = uModel * vec4(p, 1.0);
   w.y -= uOffset;
-  vUv = uv;
+  vUv = aUv;
   gl_Position = uViewProj * w;
 }
 `

@@ -1,5 +1,5 @@
 import type { Material, MaterialInput, MaterialPreset, MaterialSlot } from './types'
-import { clamp } from './util'
+import { clamp, withoutUndefined } from './util'
 
 export type ResolvedMaterial = Required<Material>
 
@@ -70,7 +70,7 @@ export const materials: Record<MaterialPreset, Material> = {
   obsidian: { color: '#0e0e10', metalness: 0, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03 },
 }
 
-export const defaultSlotMaterials: Record<MaterialSlot, MaterialInput> = {
+const defaultSlotMaterials: Record<MaterialSlot, MaterialInput> = {
   metal: 'gold',
   enamel: 'enamel',
   base: 'onyx',
@@ -84,9 +84,9 @@ export function resolveMaterial(input: MaterialInput | undefined, slot: Material
     spec = materials[value as MaterialPreset] ?? materials[defaultSlotMaterials[slot] as MaterialPreset]
   } else {
     const { preset, ...rest } = value
-    spec = { ...(preset ? materials[preset] : {}), ...stripUndefined(rest) }
+    spec = { ...(preset ? materials[preset] : {}), ...withoutUndefined(rest) }
   }
-  const out: ResolvedMaterial = { ...BASE, ...stripUndefined(spec) }
+  const out: ResolvedMaterial = { ...BASE, ...withoutUndefined(spec) }
   const ranges = {
     metalness: [0, 1], roughness: [0, 1], clearcoat: [0, 1], clearcoatRoughness: [0, 1],
     ior: [1, 3], iridescence: [0, 1], iridescenceThickness: [100, 1200],
@@ -96,13 +96,6 @@ export function resolveMaterial(input: MaterialInput | undefined, slot: Material
     const [lo, hi] = ranges[key]
     out[key] = Number.isFinite(out[key]) ? clamp(out[key], lo, hi) : BASE[key]
   }
-  // The enamel slot shows SVG colours unless the material brings its own colour.
   if (spec.useSvgColor === undefined && slot === 'enamel' && !spec.color) out.useSvgColor = true
-  return out
-}
-
-function stripUndefined<T extends object>(obj: T): Partial<T> {
-  const out: Partial<T> = {}
-  for (const key of Object.keys(obj) as (keyof T)[]) if (obj[key] !== undefined) out[key] = obj[key]
   return out
 }

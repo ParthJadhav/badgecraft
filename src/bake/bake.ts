@@ -10,6 +10,8 @@
 
 import { edt2dNearest, INF, insideDistance, signedDistance } from './edt'
 import { fastBlur, gaussianBlur, maskedBlur, sampleBilinear } from './filters'
+import { maskChannel, type MaskPass, type maskPasses } from './masks'
+import type { ProfileShape } from '../types'
 import { upperMedian } from './median'
 
 export interface BakeParams {
@@ -20,7 +22,7 @@ export interface BakeParams {
   fillHoles: boolean
   /** Floor height relative to wire tops. */
   floor: number
-  /** 0 = round, 1 = soft, 2 = chamfer */
+  /** A value of `profileKinds`. */
   profile: number
   /** Bevel width of raised fills (fraction of size). */
   bevel: number
@@ -38,11 +40,9 @@ type Pixels = Uint8ClampedArray | Uint8Array
 
 export interface BakeInput {
   size: number
-  /** R = wire strokes, G = raised fills, B = inset fills */
+  /** Coverage masks, one per channel as listed in `maskPasses`. */
   roles: Pixels
-  /** R = flat fills, G = accent slot, B = base slot */
   slotsA: Pixels
-  /** R = metal slot, G = enamel slot */
   slotsB: Pixels
   /** SVG colours with straight alpha */
   albedo: Pixels
@@ -63,18 +63,24 @@ export interface BakeOutput {
 /** Wires are shaped like tubes: height above the floor ≈ this × half-width. */
 const TUBE_ASPECT = 0.6
 
+/** Wire cross-sections, as `profileCurve` kinds. */
+export const profileKinds = { round: 0, soft: 1, chamfer: 2 } as const satisfies Record<ProfileShape, number>
+
 export function profileCurve(t: number, kind: number): number {
   if (t <= 0) return 0
   if (t >= 1) return 1
-  if (kind === 0) {
+  if (kind === profileKinds.round) {
     const u = 1 - t
     return Math.sqrt(1 - u * u)
   }
-  if (kind === 1) return Math.sin((t * Math.PI) / 2)
+  if (kind === profileKinds.soft) return Math.sin((t * Math.PI) / 2)
   return t
 }
 
-function channel(src: Pixels, c: number, n: number): Float32Array {
+function mask<P extends MaskPass>(input: BakeInput, pass: P, name: (typeof maskPasses)[P][number]): Float32Array {
+  const src = input[pass]
+  const c = maskChannel(pass, name)
+  const n = input.size * input.size
   const out = new Float32Array(n)
   for (let i = 0; i < n; i++) out[i] = src[i * 4 + c] / 255
   return out
@@ -188,14 +194,14 @@ export function bake(input: BakeInput): BakeOutput {
   const domePx = Math.max(1, params.domeWidth * size)
   const floor = params.floor
 
-  const wire = channel(input.roles, 0, n)
-  const raisedF = channel(input.roles, 1, n)
-  const inset = channel(input.roles, 2, n)
-  const flat = channel(input.slotsA, 0, n)
-  const accent = channel(input.slotsA, 1, n)
-  const base = channel(input.slotsA, 2, n)
-  const metal = channel(input.slotsB, 0, n)
-  const enamel = channel(input.slotsB, 1, n)
+  const wire = mask(input, 'roles', 'wire')
+  const raisedF = mask(input, 'roles', 'raised')
+  const inset = mask(input, 'roles', 'inset')
+  const flat = mask(input, 'slotsA', 'flat')
+  const accent = mask(input, 'slotsA', 'accent')
+  const base = mask(input, 'slotsA', 'base')
+  const metal = mask(input, 'slotsB', 'metal')
+  const enamel = mask(input, 'slotsB', 'enamel')
 
   const union = new Float32Array(n)
   for (let i = 0; i < n; i++) union[i] = Math.min(1, wire[i] + raisedF[i] + inset[i] + flat[i])
@@ -206,7 +212,6 @@ export function bake(input: BakeInput): BakeOutput {
   // Only the band near the silhouette edge needs sub-pixel accuracy (alpha, rounded edge, shadow).
   const sd = signedDistance(silhouette, size, size, { refineWithin: Math.max(edgePx, rimPx) * 2 + 8 })
 
-  // Outer rim: a band of metal wire just inside the silhouette.
   if (rimPx > 0.5) {
     for (let i = 0; i < n; i++) {
       if (silhouette[i] <= 0) continue
@@ -254,13 +259,12 @@ export function bake(input: BakeInput): BakeOutput {
   // Wires thinner than typical are proportionally lower, so every wire stays round.
   const tubeRef = wMedian > 0 ? (heightScale * size * Math.max(0.05, 1 - floor)) / TUBE_ASPECT : Infinity
 
-  // Compose the height field.
   let h: Float32Array = new Float32Array(n)
   let covered = 0
   for (let i = 0; i < n; i++) {
     if (silhouette[i] <= 0) continue
     covered += silhouette[i]
-    const e = sd[i] <= 0 ? 0 : profileCurve(sd[i] / edgePx, 0)
+    const e = sd[i] <= 0 ? 0 : profileCurve(sd[i] / edgePx, profileKinds.round)
     const body = floor * e
     const cu = up[i]
     const ci = inset[i]
@@ -331,7 +335,6 @@ export function bake(input: BakeInput): BakeOutput {
     albedo[i * 4 + 3] = Math.round(cavity[i] * 255)
   }
 
-  // Material weights, normalised; the backplate belongs to the base slot.
   const weights = new Uint8Array(n * 4)
   for (let i = 0; i < n; i++) {
     const m = metal[i]

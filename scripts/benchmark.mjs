@@ -1,13 +1,11 @@
 // Comparable Chrome runs: cold readiness, warm redraw cost, shared context count.
 // Usage: node scripts/benchmark.mjs [output.json]
-import { chromium } from 'playwright'
-import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
+import { chromeFlags, launchChrome, servePlayground } from './lib/browser.mjs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { assertStableSource, fileHashes, sourceHash, verifyBaseline } from './lib/performance-baseline.mjs'
-const root = fileURLToPath(new URL('../playground', import.meta.url))
 // Optional snapshot directory for A/B runs without changing working sources.
 const baseline = process.env.BADGE_BASELINE_DIR
 const fullSnapshot = baseline && existsSync(`${baseline}/src`)
@@ -24,9 +22,8 @@ const overrides = new Map(['render/shaders.ts', 'render/renderer.ts', 'environme
 ]))
 const legacyOverrides = baseline && !fullSnapshot ? new Map([...overrides].map(([target, name]) => [relative(sourceRoot, target).split('\\').join('/'), join(baseline, name)])) : new Map()
 const measuredSourceHash = snapshotHash ?? await sourceHash(sourceRoot, legacyOverrides)
-const server = await createServer({
-  configFile: `${root}/vite.config.ts`, logLevel: 'error',
-  server: { port: 5198, strictPort: true, hmr: false },
+const { server, url } = await servePlayground({
+  server: { hmr: false },
   plugins: baseline ? [{
     name: 'benchmark-baseline', enforce: 'pre',
     load(id) {
@@ -39,8 +36,7 @@ const server = await createServer({
 let browser
 const results = []
 try {
-  await server.listen()
-  browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
+  browser = await launchChrome(chromeFlags.gpu)
   for (let run = 0; run < 5; run++) {
     const page = await browser.newPage({ viewport: { width: 1400, height: 1100 } })
     const errors = []
@@ -70,7 +66,7 @@ try {
         return result
       }
     })
-    await page.goto('http://localhost:5198/gallery.html?size=110')
+    await page.goto(`${url}/gallery.html?size=110`)
     await page.waitForFunction(() => window.__ready)
     const result = await page.evaluate(async () => {
       const coldMs = performance.now()

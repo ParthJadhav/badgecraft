@@ -1,14 +1,9 @@
 // End-to-end checks in a real browser (headless Google Chrome via Playwright).
 // Serves the playground with Vite and asserts on rendered pixels and behaviour.
-import { chromium } from 'playwright'
-import { createServer } from 'vite'
-import { fileURLToPath } from 'node:url'
+import { chromeFlags, launchChrome, servePlayground } from './lib/browser.mjs'
 
-const root = fileURLToPath(new URL('../playground', import.meta.url))
-const server = await createServer({ configFile: `${root}/vite.config.ts`, logLevel: 'error', server: { port: 5199 } })
-await server.listen()
-const base = 'http://localhost:5199'
-const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] })
+const { server, url: base } = await servePlayground()
+const browser = await launchChrome(chromeFlags.gpuOrSoftware)
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -96,10 +91,8 @@ try {
   {
     const { page } = await open('/test.html')
     const results = await page.evaluate(() => window.__results)
-    const expectError = ['invalid', 'missing']
-    for (const [name, result] of Object.entries(results)) {
-      const shouldFail = expectError.includes(name)
-      check(`edge case ${name}`, shouldFail ? result.startsWith('error') : result === 'ready', result)
+    for (const [name, { expectError, result }] of Object.entries(results)) {
+      check(`edge case ${name}`, expectError ? result.startsWith('error') : result === 'ready', result)
     }
     await page.close()
   }
@@ -109,7 +102,14 @@ try {
     const { page, errors } = await open('/studio.html')
     const canvas = page.locator('#hero canvas')
     const box = await canvas.boundingBox()
-    const s0 = (await canvasStats(page))[0]
+    // Ready means first drawn, not at rest: let the preview settle before taking the reference.
+    let s0 = (await canvasStats(page))[0]
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(250)
+      const next = (await canvasStats(page))[0]
+      if (next.sig === s0.sig) break
+      s0 = next
+    }
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.down()
     await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2, { steps: 6 })

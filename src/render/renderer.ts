@@ -5,16 +5,17 @@
  */
 
 import type { BakeOutput } from '../bake/bake'
-import { linearRgb } from '../color'
-import type { ResolvedEnvironment } from '../environment'
+import { SharedCache, type Lease } from '../cache'
+import { linearRgb, srgbToLinear } from '../color'
+import type { ResolvedEnvironment, ResolvedProceduralEnvironment } from '../environment'
 import type { ResolvedMaterial } from '../materials'
-import type { EnvironmentLight, ProceduralEnvironment } from '../types'
 import { decodeHdr } from './hdr'
 import { reliefMesh } from './mesh'
 import { multiply, normalMatrix, perspective, rotation, translation } from './math'
 import {
   badgeFragment,
   badgeVertex,
+  brushDirectionCodes,
   envGenerateFragment,
   fullscreenVertex,
   irradianceFragment,
@@ -35,6 +36,8 @@ export interface BadgeTextures {
   indexBuffer: WebGLBuffer
   faceCount: number
   sideCount: number
+  /** `Renderer.generation` when created; resources from an earlier context are already gone. */
+  generation: number
 }
 
 export interface EnvTextures {
@@ -42,6 +45,7 @@ export interface EnvTextures {
   irr: WebGLTexture
   maxLod: number
   scale: number
+  generation: number
 }
 
 export interface DrawParams {
@@ -62,25 +66,11 @@ export interface DrawParams {
   locked: boolean
   lockedColor: [number, number, number]
   shadow: number
-  shadowBlur: number
   padding: number
   shine: number
 }
 
 type Uniforms = Record<string, WebGLUniformLocation | null>
-
-interface EnvEntry {
-  refs: number
-  promise: Promise<EnvTextures>
-  textures?: EnvTextures
-  disposeTimer?: ReturnType<typeof setTimeout>
-}
-
-/** A reference to shared environment textures; release it when done. */
-export interface EnvHandle {
-  key: string
-  textures: EnvTextures
-}
 
 interface Program {
   program: WebGLProgram
@@ -90,7 +80,6 @@ interface Program {
 const ENV_WIDTH = 512
 const ENV_LEVELS = 6
 const IRR_WIDTH = 64
-const BRUSH_DIRS = { circular: 0, radial: 1, horizontal: 2, vertical: 3 } as const
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type)!
@@ -135,6 +124,7 @@ export class Renderer {
   /** Incremented whenever the context is restored; GPU resources must be re-created. */
   generation = 0
   private floatTargets = false
+  private floatLinear = false
   private anisotropy: EXT_texture_filter_anisotropic | null = null
   private maxAnisotropy = 1
   private renderLimit = 2048
@@ -146,7 +136,13 @@ export class Renderer {
   private shadowQuad!: WebGLVertexArrayObject
   private emptyVao!: WebGLVertexArrayObject
   private fbo!: WebGLFramebuffer
-  private envCache = new Map<string, EnvEntry>()
+  // GPU resources shared by every badge showing the same artwork or environment.
+  private badgeCache = new SharedCache<BadgeTextures>(4000, (t) => this.isLive(t) && this.deleteBadgeTextures(t))
+  private envCache = new SharedCache<EnvTextures>(5000, (t) => {
+    if (!this.isLive(t)) return
+    this.gl.deleteTexture(t.spec)
+    this.gl.deleteTexture(t.irr)
+  })
   private listeners = new Set<() => void>()
   // Uniform uploads consume these synchronously; reuse the packing buffers
   // across every badge/frame instead of creating four typed arrays per draw.
@@ -184,6 +180,7 @@ export class Renderer {
     this.gl = gl
     this.canvas.addEventListener('webglcontextlost', (e) => e.preventDefault())
     this.canvas.addEventListener('webglcontextrestored', () => {
+      this.badgeCache.clear()
       this.envCache.clear()
       this.init()
       this.generation++
@@ -206,7 +203,7 @@ export class Renderer {
     this.maxAnisotropy = this.anisotropy
       ? Math.min(2, gl.getParameter(this.anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number)
       : 1
-    gl.getExtension('OES_texture_float_linear')
+    this.floatLinear = !!gl.getExtension('OES_texture_float_linear')
     this.badgeProgram = link(gl, badgeVertex, badgeFragment)
     this.shadowProgram = link(gl, shadowVertex, shadowFragment)
     this.envProgram = link(gl, fullscreenVertex, envGenerateFragment)
@@ -236,7 +233,9 @@ export class Renderer {
     return this.gl.isContextLost()
   }
 
-  // ---------------------------------------------------------------- textures
+  private isLive(resource: { generation: number }): boolean {
+    return resource.generation === this.generation && !this.gl.isContextLost()
+  }
 
   private texture(
     internal: number,
@@ -268,7 +267,16 @@ export class Renderer {
     return tex
   }
 
-  createBadgeTextures(out: BakeOutput): BadgeTextures {
+  /** Relief textures for `key`, baked and uploaded once for every badge that shares them. */
+  acquireBadgeTextures(key: string, bake: () => Promise<BakeOutput>): Promise<Lease<BadgeTextures>> {
+    return this.badgeCache.acquire(key, async () => this.createBadgeTextures(await bake()))
+  }
+
+  releaseBadgeTextures(lease: Lease<BadgeTextures>): void {
+    this.badgeCache.release(lease)
+  }
+
+  private createBadgeTextures(out: BakeOutput): BadgeTextures {
     const gl = this.gl
     const data = reliefMesh(out.surface, out.size)
     const mesh = gl.createVertexArray()!
@@ -291,10 +299,11 @@ export class Renderer {
       weights: this.texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, out.size, out.weights, true),
       size: out.size,
       heightScale: out.heightScale,
+      generation: this.generation,
     }
   }
 
-  deleteBadgeTextures(t: BadgeTextures): void {
+  private deleteBadgeTextures(t: BadgeTextures): void {
     const gl = this.gl
     gl.deleteVertexArray(t.mesh)
     gl.deleteBuffer(t.vertexBuffer)
@@ -304,48 +313,13 @@ export class Renderer {
     gl.deleteTexture(t.weights)
   }
 
-  // ------------------------------------------------------------- environment
-
   /** Pre-filtered environment textures, shared and reference-counted across badges. */
-  async acquireEnvironment(env: ResolvedEnvironment): Promise<EnvHandle> {
-    const key = env.key
-    let entry = this.envCache.get(key)
-    if (!entry) {
-      const created: EnvEntry = { refs: 0, promise: this.buildEnvironment(env) }
-      created.promise.then(
-        (t) => (created.textures = t),
-        () => this.envCache.get(key) === created && this.envCache.delete(key),
-      )
-      this.envCache.set(key, created)
-      entry = created
-    }
-    entry.refs++
-    if (entry.disposeTimer) {
-      clearTimeout(entry.disposeTimer)
-      entry.disposeTimer = undefined
-    }
-    try {
-      return { key, textures: await entry.promise }
-    } catch (error) {
-      entry.refs--
-      throw error
-    }
+  acquireEnvironment(env: ResolvedEnvironment): Promise<Lease<EnvTextures>> {
+    return this.envCache.acquire(env.key, () => this.buildEnvironment(env))
   }
 
-  releaseEnvironment(handle: EnvHandle): void {
-    const entry = this.envCache.get(handle.key)
-    if (!entry || entry.textures !== handle.textures) return
-    entry.refs--
-    if (entry.refs > 0) return
-    // Kept briefly so switching back and forth (e.g. a preset picker) stays instant.
-    entry.disposeTimer = setTimeout(() => {
-      if (entry.refs > 0 || this.envCache.get(handle.key) !== entry) return
-      this.envCache.delete(handle.key)
-      if (entry.textures && !this.gl.isContextLost()) {
-        this.gl.deleteTexture(entry.textures.spec)
-        this.gl.deleteTexture(entry.textures.irr)
-      }
-    }, 5000)
+  releaseEnvironment(lease: Lease<EnvTextures>): void {
+    this.envCache.release(lease)
   }
 
   private envFormat(): { internal: number; type: number; scale: number } {
@@ -375,7 +349,7 @@ export class Renderer {
     // Fetch/decode before allocating GPU resources: an in-flight download can
     // outlive the context that requested it.
     const image = env.kind === 'image'
-      ? await this.loadImageEnvironment(env.spec.url, (env.spec.intensity ?? 1) / scale)
+      ? await this.loadImageEnvironment(env.spec.url, env.spec.intensity / scale)
       : null
     if (gl.isContextLost() || generation !== this.generation) {
       throw new Error('badgecraft: environment invalidated by context loss')
@@ -427,7 +401,7 @@ export class Renderer {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.deleteTexture(src)
-    return { spec, irr, maxLod: ENV_LEVELS - 1, scale }
+    return { spec, irr, maxLod: ENV_LEVELS - 1, scale, generation }
   }
 
   private bindTarget(tex: WebGLTexture, level: number, w: number, h: number): void {
@@ -452,31 +426,29 @@ export class Renderer {
     target: WebGLTexture,
     w: number,
     h: number,
-    spec: ProceduralEnvironment,
+    spec: ResolvedProceduralEnvironment,
     scale: number,
   ): void {
     const gl = this.gl
     const p = this.envProgram
-    const intensity = spec.intensity ?? 1
-    const lights = (spec.lights ?? []).slice(0, MAX_LIGHTS)
+    const { intensity } = spec
+    const lights = spec.lights.slice(0, MAX_LIGHTS)
     const dirs = new Float32Array(MAX_LIGHTS * 3)
     const colors = new Float32Array(MAX_LIGHTS * 3)
     const shapes = new Float32Array(MAX_LIGHTS * 4)
-    lights.forEach((l: EnvironmentLight, i) => {
+    lights.forEach((l, i) => {
       const az = (l.azimuth * Math.PI) / 180
       const el = (l.elevation * Math.PI) / 180
       dirs.set([Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)], i * 3)
-      const c = linearRgb(l.color ?? '#ffffff')
-      const k = (l.intensity ?? 1) * intensity
+      const c = linearRgb(l.color)
+      const k = l.intensity * intensity
       colors.set([c[0] * k, c[1] * k, c[2] * k], i * 3)
-      const size = l.size ?? 30
-      const [sw, sh] = Array.isArray(size) ? size : [size, size]
-      const t = (deg: number) => Math.tan((Math.min(deg, 170) * Math.PI) / 360)
-      shapes.set([t(sw), t(sh), l.softness ?? 0.5, l.shape === 'circle' ? 1 : 0], i * 4)
+      const t = (deg: number) => Math.tan((deg * Math.PI) / 360)
+      shapes.set([t(l.size[0]), t(l.size[1]), l.softness, l.shape === 'circle' ? 1 : 0], i * 4)
     })
-    const top = linearRgb(spec.top ?? '#555555').map((v) => v * intensity)
-    const horizon = linearRgb(spec.horizon ?? '#222222').map((v) => v * intensity)
-    const bottom = linearRgb(spec.bottom ?? '#080808').map((v) => v * intensity)
+    const top = linearRgb(spec.top).map((v) => v * intensity)
+    const horizon = linearRgb(spec.horizon).map((v) => v * intensity)
+    const bottom = linearRgb(spec.bottom).map((v) => v * intensity)
 
     gl.useProgram(p.program)
     this.bindTarget(target, 0, w, h)
@@ -519,10 +491,7 @@ export class Renderer {
       const px = ctx.getImageData(0, 0, width, height).data
       data = new Float32Array(width * height * 4)
       const lut = new Float32Array(256)
-      for (let i = 0; i < 256; i++) {
-        const v = i / 255
-        lut[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
-      }
+      for (let i = 0; i < 256; i++) lut[i] = srgbToLinear(i / 255)
       for (let i = 0; i < width * height; i++) {
         data[i * 4] = lut[px[i * 4]]
         data[i * 4 + 1] = lut[px[i * 4 + 1]]
@@ -550,8 +519,7 @@ export class Renderer {
     const tmp = gl.createTexture()!
     gl.bindTexture(gl.TEXTURE_2D, tmp)
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-    const floatLinear = !!gl.getExtension('OES_texture_float_linear')
-    gl.texImage2D(gl.TEXTURE_2D, 0, floatLinear ? gl.RGBA32F : gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, data)
+    gl.texImage2D(gl.TEXTURE_2D, 0, this.floatLinear ? gl.RGBA32F : gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, data)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
@@ -568,8 +536,6 @@ export class Renderer {
     this.fullscreen()
     gl.deleteTexture(tmp)
   }
-
-  // ------------------------------------------------------------------ drawing
 
   private ensureSize(w: number, h: number): void {
     const c = this.canvas
@@ -603,10 +569,9 @@ export class Renderer {
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
 
-    // Camera framing: the badge square fills the canvas minus padding.
     const fov = (22 * Math.PI) / 180
     const aspect = w / h
-    const extent = 0.5 / (1 - 2 * Math.min(0.4, Math.max(0, p.padding)))
+    const extent = 0.5 / (1 - 2 * p.padding)
     const fit = aspect >= 1 ? extent : extent / aspect
     const dist = fit / Math.tan(fov / 2)
     const proj = perspective(fov, aspect, Math.max(0.05, dist - 2), dist + 2)
@@ -630,9 +595,8 @@ export class Renderer {
       gl.uniform1i(s.u.uSurface, 0)
       gl.uniform1f(s.u.uZ, -thickness - 0.01)
       gl.uniform1f(s.u.uOffset, 0.018)
-      gl.uniform1f(s.u.uSpread, 1)
       gl.uniform1f(s.u.uOpacity, p.shadow)
-      gl.uniform1f(s.u.uBlur, p.shadowBlur * p.maps.size)
+      gl.uniform1f(s.u.uBlur, 0.022 * p.maps.size)
       gl.bindVertexArray(this.shadowQuad)
       gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0)
       gl.depthMask(true)
@@ -724,7 +688,7 @@ export class Renderer {
       b[offset + 2] = m.iridescenceThickness
       b[offset + 3] = m.flakes
       c[offset] = m.brushed
-      c[offset + 1] = BRUSH_DIRS[m.brushDirection] ?? 0
+      c[offset + 1] = brushDirectionCodes[m.brushDirection] ?? 0
       c[offset + 2] = m.flakeScale
       c[offset + 3] = m.emissive
     })

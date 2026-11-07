@@ -1,10 +1,11 @@
-import { environments, materials, type BadgeOptions, type FrameShape, type MaterialPreset, type ProfileShape } from 'badgecraft'
-import { version } from '../../../package.json'
+import { defaults, resolveMaterial, type BadgeMode, type BadgeOptions, type EnvironmentPreset, type IdleAnimation, type Interaction, type ToneMapping, type FrameShape, type Material as MaterialSpec, type MaterialPreset, type ProfileShape } from 'badgecraft'
+import { CDN_ELEMENT, INSTALL } from '../shared/install'
 import { samples } from '../shared/samples'
 import { isArtworkId, recipeArtwork, type ArtworkId } from '../shared/artwork'
-import { frameChoices, presetNames } from '../shared/finishes'
+import { environmentChoices, frameChoices, presetNames } from '../shared/finishes'
 
 export const MAX_SVG_BYTES = 1024 * 1024
+export const SVG_TOO_LARGE = 'Choose an SVG smaller than 1 MB.'
 export const STORAGE_KEY = 'badgecraft.studio.v2'
 /** Drafts saved before the rename to badgecraft. */
 const LEGACY_STORAGE_KEYS = ['metallic-badge.studio.v2', 'metallic-badge.studio.v1']
@@ -13,7 +14,7 @@ export interface StudioState {
   artwork: ArtworkId | 'custom'
   custom: string
   customName: string
-  mode: 'auto' | 'cloisonne' | 'embossed'
+  mode: BadgeMode
   frame: FrameShape | 'none'
   innerRing: number
   /** Inset of the artwork inside its frame. */
@@ -47,13 +48,13 @@ export interface StudioState {
   domeWidth: number
   smoothing: number
   ao: number
-  environment: keyof typeof environments
+  environment: EnvironmentPreset
   environmentRotation: number
   exposure: number
-  toneMapping: 'neutral' | 'aces' | 'agx' | 'none'
+  toneMapping: ToneMapping
   shadow: number
-  interaction: 'drag' | 'tilt' | 'none'
-  idle: 'none' | 'float' | 'shine'
+  interaction: Interaction
+  idle: IdleAnimation
   tiltMax: number
   poseYaw: number
   posePitch: number
@@ -119,16 +120,23 @@ export const ranges = {
   posePitch: { key: 'posePitch', label: 'Tip', hint: 'Top to bottom', min: -45, max: 45, step: 1, format: degrees },
 } satisfies Record<string, RangeField>
 
+/** The library's frame inset when `frame.padding` is not set (not part of the exported `defaults`). */
+const LIBRARY_FRAME_PADDING = 0.22
+
+const { relief, pose } = defaults
+/** Library defaults, except that the Studio starts with drag-to-rotate. */
 const INITIAL: StudioState = {
-  artwork: 'google', custom: '', customName: '', mode: 'auto', frame: 'none', innerRing: 0, framePadding: 0.22,
-  color: '#ffffff',
+  artwork: 'google', custom: '', customName: '', mode: defaults.mode, frame: 'none', innerRing: 0, framePadding: LIBRARY_FRAME_PADDING,
+  color: defaults.color,
   metal: 'gold', metalRoughness: null, metalBrushed: null, metalIridescence: null,
   enamel: 'enamel', enamelRoughness: null, enamelClearcoat: null, enamelMetalness: null, enamelFlakes: null,
   base: 'onyx', baseColor: null, accent: 'silver',
-  depth: 0.05, rim: 0.03, outline: null, fillHoles: true, floor: 0.3, enamelDome: 0.12, thickness: 0.03, profile: 'round',
-  bevel: 0.02, edge: 0.014, enamelLevel: 0.16, domeWidth: 0.05, smoothing: 0.9, ao: 0.45,
-  environment: 'studio', environmentRotation: 0, exposure: 1, toneMapping: 'neutral', shadow: 0.35,
-  interaction: 'drag', idle: 'none', tiltMax: 18, poseYaw: -8, posePitch: -5, poseRoll: 0, locked: false, lockedColor: '#3a3a3c',
+  depth: relief.depth, rim: defaults.rim, outline: null, fillHoles: defaults.fillHoles, floor: relief.floor, enamelDome: relief.enamelDome,
+  thickness: relief.thickness, profile: relief.profile, bevel: relief.bevel, edge: relief.edge, enamelLevel: relief.enamelLevel,
+  domeWidth: relief.domeWidth, smoothing: relief.smoothing, ao: relief.ao,
+  environment: 'studio', environmentRotation: 0, exposure: defaults.exposure, toneMapping: defaults.toneMapping, shadow: defaults.shadow,
+  interaction: 'drag', idle: defaults.idle, tiltMax: defaults.tiltMax, poseYaw: pose.yaw, posePitch: pose.pitch, poseRoll: pose.roll,
+  locked: false, lockedColor: defaults.lockedColor,
 }
 
 /** The Studio's starting state, or a gallery recipe such as `heart`. */
@@ -152,15 +160,27 @@ export function defaultState(sampleId = 'google'): StudioState {
 
 export const isSampleId = (id: string | null): id is string => id !== null && samples.some((sample) => sample.id === id)
 
+type Labeled<T> = { value: T; label: string }
+
+/** The options of every text-labelled Studio choice, in display order. */
+export const labeledChoices = {
+  mode: [{ value: 'auto', label: 'Auto' }, { value: 'cloisonne', label: 'Enamel & wire' }, { value: 'embossed', label: 'Solid metal' }],
+  profile: [{ value: 'round', label: 'Round' }, { value: 'soft', label: 'Soft' }, { value: 'chamfer', label: 'Chamfer' }],
+  toneMapping: [{ value: 'neutral', label: 'Neutral' }, { value: 'agx', label: 'Filmic' }, { value: 'aces', label: 'Punchy' }, { value: 'none', label: 'Raw' }],
+  interaction: [{ value: 'drag', label: 'Drag to rotate' }, { value: 'tilt', label: 'Tilt on hover' }, { value: 'none', label: 'Static' }],
+  idle: [{ value: 'none', label: 'Still' }, { value: 'float', label: 'Float' }, { value: 'shine', label: 'Shine' }],
+} satisfies { [K in keyof StudioState]?: Array<Labeled<StudioState[K]>> }
+
+const values = (list: Array<Labeled<string>>) => list.map((choice) => choice.value)
 const choices: Partial<Record<keyof StudioState, readonly string[]>> = {
-  mode: ['auto', 'cloisonne', 'embossed'],
+  mode: values(labeledChoices.mode),
   frame: frameChoices,
   metal: presetNames, enamel: presetNames, base: presetNames, accent: presetNames,
-  profile: ['round', 'soft', 'chamfer'],
-  environment: Object.keys(environments),
-  toneMapping: ['neutral', 'aces', 'agx', 'none'],
-  interaction: ['drag', 'tilt', 'none'],
-  idle: ['none', 'float', 'shine'],
+  profile: values(labeledChoices.profile),
+  environment: environmentChoices,
+  toneMapping: values(labeledChoices.toneMapping),
+  interaction: values(labeledChoices.interaction),
+  idle: values(labeledChoices.idle),
 }
 const rangeByKey: Partial<Record<keyof StudioState, RangeField>> = ranges
 const colorKeys: Array<keyof StudioState> = ['baseColor', 'color', 'lockedColor']
@@ -198,10 +218,8 @@ export function effectiveValue(state: StudioState, key: PresetKey): number | str
   const own = state[key]
   if (own !== null) return own
   const slot = key.startsWith('metal') ? 'metal' : key.startsWith('enamel') ? 'enamel' : 'base'
-  const property = key.slice(slot.length).replace(/^./, (letter) => letter.toLowerCase()) as keyof (typeof materials)[MaterialPreset]
-  const value = materials[state[slot]][property]
-  if (typeof value === 'number' || typeof value === 'string') return value
-  return property === 'roughness' ? 0.4 : property === 'color' ? '#ffffff' : 0
+  const property = key.slice(slot.length).replace(/^./, (letter) => letter.toLowerCase()) as keyof MaterialSpec
+  return resolveMaterial(state[slot], slot)[property] as number | string
 }
 
 /** Choosing a new preset clears the overrides that belonged to the old one. */
@@ -216,7 +234,7 @@ export function isCustomized(state: StudioState, slot: 'metal' | 'enamel'): bool
 export function validateSvg(source: string): string | null {
   const trimmed = source.trim()
   if (!trimmed) return 'Paste SVG markup or import an .svg file to see your badge.'
-  if (new Blob([trimmed]).size > MAX_SVG_BYTES) return 'Choose an SVG smaller than 1 MB.'
+  if (new Blob([trimmed]).size > MAX_SVG_BYTES) return SVG_TOO_LARGE
   const parsed = new DOMParser().parseFromString(trimmed, 'image/svg+xml')
   if (parsed.querySelector('parsererror') || parsed.documentElement.localName !== 'svg') {
     return 'This SVG could not be read. Check that it has a complete <svg>…</svg> element.'
@@ -270,11 +288,11 @@ export function currentOptions(state: StudioState): Omit<BadgeOptions, 'svg'> {
 
 export type CodeFormat = 'react' | 'vue' | 'element' | 'html' | 'vanilla'
 export const codeFormats: Array<{ id: CodeFormat; label: string; install: string | null; file: string }> = [
-  { id: 'react', label: 'React', install: 'npm install badgecraft', file: 'Award.tsx' },
-  { id: 'vue', label: 'Vue', install: 'npm install badgecraft', file: 'Award.vue' },
-  { id: 'element', label: 'Web Component', install: 'npm install badgecraft', file: 'award.html' },
+  { id: 'react', label: 'React', install: INSTALL, file: 'Award.tsx' },
+  { id: 'vue', label: 'Vue', install: INSTALL, file: 'Award.vue' },
+  { id: 'element', label: 'Web Component', install: INSTALL, file: 'award.html' },
   { id: 'html', label: 'Plain HTML', install: null, file: 'index.html' },
-  { id: 'vanilla', label: 'JavaScript', install: 'npm install badgecraft', file: 'award.js' },
+  { id: 'vanilla', label: 'JavaScript', install: INSTALL, file: 'award.js' },
 ]
 
 /** Only the entries of a plain settings object that differ from their defaults. */
@@ -299,11 +317,11 @@ const svgLiteral = (source: string) => `\`${source.trim().replace(/\\/g, '\\\\')
 /** Working code for the chosen framework with only the non-default settings. */
 export function generateCode(state: StudioState, source: string, format: CodeFormat): string {
   const options = currentOptions(state) as Record<string, unknown>
-  const defaults = { ...currentOptions(defaultState()), interaction: 'tilt' } as Record<string, unknown>
+  const library = currentOptions({ ...INITIAL, interaction: defaults.interaction }) as Record<string, unknown>
   const config = Object.fromEntries(
     Object.entries(options)
-      .map(([key, value]) => [key, key === 'relief' || key === 'pose' ? changedKeys(value, defaults[key]) : value] as const)
-      .filter(([key, value]) => value !== undefined && JSON.stringify(value) !== JSON.stringify(defaults[key]))
+      .map(([key, value]) => [key, key === 'relief' || key === 'pose' ? changedKeys(value, library[key]) : value] as const)
+      .filter(([key, value]) => value !== undefined && JSON.stringify(value) !== JSON.stringify(library[key]))
       .map(([key, value]) => [key, compact(value)]),
   )
   // Size is set where the badge is used; 240 px is a starting point.
@@ -312,7 +330,7 @@ export function generateCode(state: StudioState, source: string, format: CodeFor
   if (format === 'react') return `import { Badgecraft } from 'badgecraft/react'\n\n${vars(' as const')}\n\nexport default function Award() {\n  return <Badgecraft {...options} svg={svg} size={${size}} alt="Custom badge" />\n}\n`
   if (format === 'vue') return `<script setup>\nimport { Badgecraft } from 'badgecraft/vue'\n\n${vars()}\n</script>\n\n<template>\n  <Badgecraft v-bind="options" :svg="svg" :size="${size}" alt="Custom badge" />\n</template>\n`
   if (format === 'element' || format === 'html') {
-    const module = format === 'html' ? `https://cdn.jsdelivr.net/npm/badgecraft@${version}/dist/element.js` : 'badgecraft/element'
+    const module = format === 'html' ? CDN_ELEMENT : 'badgecraft/element'
     return `<badge-craft id="award" alt="Custom badge" style="width:${size}px;height:${size}px"></badge-craft>\n\n<script type="module">\nimport '${module}'\n\n${vars()}\n\ndocument.querySelector('#award').options = { ...options, svg }\n</script>\n`
   }
   return `import { Badgecraft } from 'badgecraft'\n\n${vars()}\n\n// HTML: <div id="award" aria-label="Custom badge" style="width:${size}px;height:${size}px"></div>\nconst badge = new Badgecraft(document.querySelector('#award'), { ...options, svg })\nawait badge.ready\n\n// When removing this view: badge.destroy()\n`

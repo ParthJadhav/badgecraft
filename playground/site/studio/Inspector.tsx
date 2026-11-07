@@ -1,10 +1,10 @@
-import { framePaths, type FrameShape, type MaterialPreset } from 'badgecraft'
+import { defaults, framePaths, type FrameShape, type MaterialPreset } from 'badgecraft'
 import { useId, useMemo, useRef } from 'react'
 import { artworks, type ArtworkId, type ArtworkLibrary } from '../shared/artwork'
 import { accentChoices, baseChoices, enamelChoices, environmentChoices, environmentSwatch, frameChoices, label, metalChoices, swatch, withCurrent } from '../shared/finishes'
 import { PasteIcon, UploadIcon } from '../shared/icons'
 import { ColorField, Disclosure, Range, Segmented, Swatches, Switch } from './controls'
-import { choosePreset, effectiveValue, isCustomized, presetKeys, ranges, type PresetKey, type RangeField, type StudioState } from './model'
+import { choosePreset, effectiveValue, isCustomized, labeledChoices, presetKeys, ranges, type PresetKey, type RangeField, type StudioState } from './model'
 
 export type Edit = (patch: Partial<StudioState>, key: string) => void
 
@@ -154,7 +154,7 @@ function FinishControls({ state, edit }: { state: StudioState; edit: Edit }) {
         name="mode"
         label="Style"
         value={state.mode}
-        choices={[{ value: 'auto', label: 'Auto' }, { value: 'cloisonne', label: 'Enamel & wire' }, { value: 'embossed', label: 'Solid metal' }]}
+        choices={labeledChoices.mode}
         onChange={(mode) => edit({ mode }, 'mode')}
       />
     </div>
@@ -205,7 +205,7 @@ function ShapeDetails({ state, edit }: { state: StudioState; edit: Edit }) {
       <PlainRange field={ranges.rim} state={state} edit={edit} />
       <Range
         field={ranges.outline}
-        value={state.outline ?? 0.012}
+        value={state.outline ?? defaults.autoOutline}
         valueLabel={state.outline === null ? 'Auto' : undefined}
         overridden={state.outline !== null}
         onChange={(outline) => edit({ outline }, 'outline')}
@@ -217,7 +217,7 @@ function ShapeDetails({ state, edit }: { state: StudioState; edit: Edit }) {
         name="profile"
         label="Wire profile"
         value={state.profile}
-        choices={[{ value: 'round', label: 'Round' }, { value: 'soft', label: 'Soft' }, { value: 'chamfer', label: 'Chamfer' }]}
+        choices={labeledChoices.profile}
         onChange={(profile) => edit({ profile }, 'profile')}
       />
       <h3 className="group-title">Enamel</h3>
@@ -246,7 +246,7 @@ function LightingDetails({ state, edit }: { state: StudioState; edit: Edit }) {
         name="toneMapping"
         label="Colour response"
         value={state.toneMapping}
-        choices={[{ value: 'neutral', label: 'Neutral' }, { value: 'agx', label: 'Filmic' }, { value: 'aces', label: 'Punchy' }, { value: 'none', label: 'Raw' }]}
+        choices={labeledChoices.toneMapping}
         onChange={(toneMapping) => edit({ toneMapping }, 'toneMapping')}
       />
     </Disclosure>
@@ -254,21 +254,21 @@ function LightingDetails({ state, edit }: { state: StudioState; edit: Edit }) {
 }
 
 function MotionDetails({ state, edit }: { state: StudioState; edit: Edit }) {
-  const summary = state.locked ? 'Locked' : state.interaction === 'drag' ? 'Drag to rotate' : state.interaction === 'tilt' ? 'Tilt on hover' : 'Static'
+  const summary = state.locked ? 'Locked' : labeledChoices.interaction.find((choice) => choice.value === state.interaction)?.label
   return (
     <Disclosure title="Motion & state" summary={summary}>
       <Segmented
         name="interaction"
         label="When touched"
         value={state.interaction}
-        choices={[{ value: 'drag', label: 'Drag to rotate' }, { value: 'tilt', label: 'Tilt on hover' }, { value: 'none', label: 'Static' }]}
+        choices={labeledChoices.interaction}
         onChange={(interaction) => edit({ interaction }, 'interaction')}
       />
       <Segmented
         name="idle"
         label="At rest"
         value={state.idle}
-        choices={[{ value: 'none', label: 'Still' }, { value: 'float', label: 'Float' }, { value: 'shine', label: 'Shine' }]}
+        choices={labeledChoices.idle}
         onChange={(idle) => edit({ idle }, 'idle')}
       />
       <PlainRange field={ranges.tiltMax} state={state} edit={edit} disabled={state.interaction !== 'tilt'} />

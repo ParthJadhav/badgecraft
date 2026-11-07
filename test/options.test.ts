@@ -11,9 +11,9 @@ describe('public numeric options', () => {
   it.each([NaN, Infinity, -Infinity])('normalizes nonfinite quality and geometry (%s)', value => {
     const out = resolveOptions({ svg: '', quality: value, outline: value, frame: { padding: value, innerRing: value } })
     expect(out.quality).toBe('auto')
-    expect(Number.isFinite(out.bake.outline)).toBe(true)
-    expect(Number.isFinite(out.bake.frame?.padding)).toBe(true)
-    expect(Number.isFinite(out.bake.frame?.innerRing)).toBe(true)
+    expect(Number.isFinite(out.bake.prepare.outline)).toBe(true)
+    expect(Number.isFinite(out.bake.prepare.frame?.padding)).toBe(true)
+    expect(Number.isFinite(out.bake.prepare.frame?.innerRing)).toBe(true)
   })
   it('clamps material values and rejects NaN shader uniforms', () => {
     const out = resolveMaterial({ roughness: NaN, metalness: 9, ior: -1, flakeScale: Infinity }, 'metal')

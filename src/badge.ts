@@ -1,7 +1,8 @@
+import type { Lease } from './cache'
 import { linearRgb } from './color'
-import { resolveOptions, type Resolved } from './options'
-import { acquireMaps, bakeSvg, mapsKey, releaseMaps, type MapsHandle } from './pipeline'
-import { Renderer, type EnvHandle } from './render/renderer'
+import { DEFAULT_SIZE, resolveOptions, type Resolved } from './options'
+import { reliefMaps } from './pipeline'
+import { Renderer, type BadgeTextures, type EnvTextures } from './render/renderer'
 import { schedule, unschedule, type FrameTask } from './scheduler'
 import { loadSvgSource } from './svg/load'
 import { parseSvg } from './svg/prepare'
@@ -9,6 +10,14 @@ import type { BadgeOptions, BadgecraftHandle } from './types'
 import { clamp } from './util'
 
 const MAX_PIXELS = 2048
+/** Yaw speed (degrees/s) above which a released drag keeps spinning freely before settling. */
+const COAST_MIN_SPEED = 120
+
+/** The whole turn (multiple of 360 degrees) nearest to `yaw`, where the badge faces forward. */
+const nearestTurn = (yaw: number) => Math.round(yaw / 360) * 360
+
+/** Rebake only when the wanted relief maps are clearly larger than the current ones. */
+const outgrows = (wanted: number, current: number) => wanted > current * 1.25
 
 interface Spring {
   x: number
@@ -17,7 +26,6 @@ interface Spring {
 }
 
 function stepSpring(s: Spring, dt: number, stiffness: number, damping: number): boolean {
-  // Semi-implicit Euler in small sub-steps for stability.
   const steps = Math.ceil(dt / (1 / 240))
   const h = dt / steps
   for (let i = 0; i < steps; i++) {
@@ -50,10 +58,10 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private options: BadgeOptions
   private resolved: Resolved
   private renderer: Renderer | null
-  private maps: MapsHandle | null = null
+  private maps: Lease<BadgeTextures> | null = null
   private mapSize = 0
   private pendingSize = 0
-  private env: EnvHandle | null = null
+  private env: Lease<EnvTextures> | null = null
   private fallbackImage: HTMLImageElement | null = null
   private bakeToken = 0
   private envToken = 0
@@ -122,11 +130,9 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       const style = getComputedStyle(host)
       if (host.clientHeight === 0 && !style.aspectRatio.includes('/')) host.style.aspectRatio = '1 / 1'
       if (host.clientWidth === 0 && style.display === 'inline') host.style.display = 'inline-block'
-      if (host.clientWidth === 0 && !host.style.width) host.style.width = '160px'
+      if (host.clientWidth === 0 && !host.style.width) host.style.width = `${DEFAULT_SIZE}px`
     }
   }
-
-  // ------------------------------------------------------------------ public
 
   /** Merge new options. Only what changed is recomputed. */
   update(partial: Partial<BadgeOptions>): void {
@@ -141,7 +147,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     this.options = { ...options }
     this.resolved = resolveOptions(this.options)
     const next = this.resolved
-    const needsLargerMaps = next.quality === 'auto' && next.render.padding !== prev.render.padding && this.targetMapSize() > this.mapSize * 1.25
+    const needsLargerMaps = next.quality === 'auto' && next.render.padding !== prev.render.padding && outgrows(this.targetMapSize(), this.mapSize)
     if (next.bakeKey !== prev.bakeKey || this.options.svg !== prevSvg || next.quality !== prev.quality || needsLargerMaps) {
       this.rebuild()
     }
@@ -157,7 +163,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.destroyed || this.resolved.render.locked || !Number.isFinite(turns * 360) || prefersReducedMotion()) return
     this.spinning = true
     this.coasting = false
-    this.yaw.target = Math.round(this.yaw.x / 360) * 360 + 360 * turns
+    this.yaw.target = nearestTurn(this.yaw.x) + 360 * turns
     this.pitch.target = 0
     this.invalidate()
   }
@@ -187,15 +193,13 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (!this.isReady) this.rejectReady(new DOMException('badgecraft: destroyed before ready', 'AbortError'))
     unschedule(this)
     this.cleanups.forEach((fn) => fn())
-    if (this.maps && this.renderer) releaseMaps(this.renderer, this.maps)
+    if (this.maps && this.renderer) this.renderer.releaseBadgeTextures(this.maps)
     if (this.env && this.renderer) this.renderer.releaseEnvironment(this.env)
     this.maps = null
     this.env = null
     this.fallbackImage = null
     this.canvas.remove()
   }
-
-  // --------------------------------------------------------------- lifecycle
 
   private observe(): void {
     const ro = new ResizeObserver((entries) => {
@@ -217,7 +221,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       const io = new IntersectionObserver(
         (entries) => {
           this.visible = entries[entries.length - 1].isIntersecting
-          // Resume idle animations when scrolled back into view.
           if (this.visible) this.invalidate()
         },
         { rootMargin: '200px' },
@@ -245,7 +248,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       this.dirty = true
     }
     const wanted = this.targetMapSize()
-    const grow = !this.maps || wanted > this.mapSize * 1.25
+    const grow = !this.maps || outgrows(wanted, this.mapSize)
     if (grow && wanted !== this.pendingSize && this.renderer) this.rebuild()
     else if (!this.renderer && !this.fallbackImage) this.rebuild()
     // Draw synchronously so a resize never shows an empty frame.
@@ -275,15 +278,14 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         this.paintFallback()
         return
       }
-      const { bake, bakeKey } = this.resolved
-      const key = mapsKey(source, bakeKey, size)
-      if (this.maps?.key === key) return
-      const handle = await acquireMaps(this.renderer, key, () => bakeSvg(source, bake, size))
+      const maps = reliefMaps(source, this.resolved.bake, size)
+      if (this.maps?.key === maps.key) return
+      const handle = await this.renderer.acquireBadgeTextures(maps.key, maps.bake)
       if (token !== this.bakeToken || this.destroyed) {
-        releaseMaps(this.renderer, handle)
+        this.renderer.releaseBadgeTextures(handle)
         return
       }
-      if (this.maps) releaseMaps(this.renderer, this.maps)
+      if (this.maps) this.renderer.releaseBadgeTextures(this.maps)
       this.maps = handle
       this.mapSize = size
       this.invalidate()
@@ -339,7 +341,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   /** Without WebGL2, show the flat artwork. */
   private async loadFallback(source: string): Promise<HTMLImageElement> {
     const root = parseSvg(source)
-    if (!root.hasAttribute('color')) root.setAttribute('color', this.resolved.bake.color)
+    if (!root.hasAttribute('color')) root.setAttribute('color', this.resolved.bake.prepare.color)
     source = new XMLSerializer().serializeToString(root)
     // The finally block revokes this URL on both successful and failed image decoding.
     // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke
@@ -368,8 +370,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     this.markReady()
   }
 
-  // ---------------------------------------------------------------- drawing
-
   private invalidate(): void {
     this.dirty = true
     if (!this.destroyed) schedule(this)
@@ -389,8 +389,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       {
         width: this.canvas.width,
         height: this.canvas.height,
-        maps: this.maps.textures,
-        env: this.env.textures,
+        maps: this.maps.value,
+        env: this.env.value,
         materials: s.materials,
         pitch: (this.pitch.x + (s.locked ? 0 : s.pose.pitch)) * rad,
         yaw: (this.yaw.x + (s.locked ? 0 : s.pose.yaw)) * rad,
@@ -404,7 +404,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         locked: s.locked,
         lockedColor: linearRgb(s.lockedColor),
         shadow: s.shadow,
-        shadowBlur: 0.022,
         padding: s.padding,
         shine: this.shine,
       },
@@ -423,7 +422,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     let moving = false
     const before = this.pitch.x + this.yaw.x * 1e3 + this.shine * 1e7
 
-    // Targets from interaction and idle animation.
     if (!this.drag && !this.spinning && !this.coasting) {
       let tp = 0
       let ty = 0
@@ -437,7 +435,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         moving = true
       }
       this.pitch.target = tp
-      this.yaw.target = Math.round(this.yaw.x / 360) * 360 + ty
+      this.yaw.target = nearestTurn(this.yaw.x) + ty
     }
 
     if (this.drag) {
@@ -446,11 +444,10 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       this.yaw.x += this.yaw.v * dt
       this.yaw.v *= Math.exp(-dt * 1.6)
       stepSpring(this.pitch, dt, 120, 18)
-      if (Math.abs(this.yaw.v) < 120) {
-        // Hand over to the soft spin spring to settle face-forward.
+      if (Math.abs(this.yaw.v) < COAST_MIN_SPEED) {
         this.coasting = false
         this.spinning = true
-        this.yaw.target = Math.round(this.yaw.x / 360) * 360
+        this.yaw.target = nearestTurn(this.yaw.x)
       }
       moving = true
     } else {
@@ -465,7 +462,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       moving = moving || a || b
     }
 
-    // Travelling glint.
     if (s.idle === 'shine' && !reduced && !s.locked && this.shineStart < 0) {
       if (this.time % 5 < dt) this.shineStart = this.time
       moving = true
@@ -491,8 +487,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     return moving && this.visible
   }
 
-  // ------------------------------------------------------------ interaction
-
   private stopMotion(): void {
     const id = this.drag?.id
     this.drag = null
@@ -502,7 +496,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     this.spinning = false
     this.pitch.v = this.yaw.v = 0
     this.pitch.target = 0
-    this.yaw.target = Math.round(this.yaw.x / 360) * 360
+    this.yaw.target = nearestTurn(this.yaw.x)
   }
 
   private applyInteractionStyle(): void {
@@ -561,10 +555,10 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       this.drag = null
       el.style.cursor = 'grab'
       this.pitch.target = 0
-      if (Math.abs(this.yaw.v) > 120) this.coasting = true
+      if (Math.abs(this.yaw.v) > COAST_MIN_SPEED) this.coasting = true
       else {
         this.spinning = true
-        this.yaw.target = Math.round(this.yaw.x / 360) * 360
+        this.yaw.target = nearestTurn(this.yaw.x)
       }
       this.invalidate()
     }

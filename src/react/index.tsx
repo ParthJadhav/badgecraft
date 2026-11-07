@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, type CSSProperties, type HTMLAttributes } from 'react'
 import { Badgecraft as Badge } from '../badge'
-import { cssSize, optionKeySet, pickOptions } from '../option-keys'
+import { cssSize, forwardHandle, optionKeySet, pickOptions } from '../bindings'
 import type { BadgeOptions, BadgecraftHandle } from '../types'
 
 export type * from '../types'
@@ -56,10 +56,7 @@ export const Badgecraft = forwardRef<BadgecraftRef, BadgecraftProps>(function Ba
   useImperativeHandle(
     ref,
     () => ({
-      spin: (turns?: number) => badgeRef.current?.spin(turns),
-      glint: () => badgeRef.current?.glint(),
-      toDataURL: (type?: string, quality?: number) => badgeRef.current?.toDataURL(type, quality) ?? '',
-      toBlob: (type?: string, quality?: number) => badgeRef.current?.toBlob(type, quality) ?? Promise.resolve(null),
+      ...forwardHandle(() => badgeRef.current),
       get instance() {
         return badgeRef.current
       },
