@@ -1,5 +1,5 @@
 import type { Material, MaterialInput, MaterialPreset, MaterialSlot } from './types'
-import { clamp } from './util'
+import { clamp, withoutUndefined } from './util'
 
 export type ResolvedMaterial = Required<Material>
 
@@ -84,9 +84,9 @@ export function resolveMaterial(input: MaterialInput | undefined, slot: Material
     spec = materials[value as MaterialPreset] ?? materials[defaultSlotMaterials[slot] as MaterialPreset]
   } else {
     const { preset, ...rest } = value
-    spec = { ...(preset ? materials[preset] : {}), ...stripUndefined(rest) }
+    spec = { ...(preset ? materials[preset] : {}), ...withoutUndefined(rest) }
   }
-  const out: ResolvedMaterial = { ...BASE, ...stripUndefined(spec) }
+  const out: ResolvedMaterial = { ...BASE, ...withoutUndefined(spec) }
   const ranges = {
     metalness: [0, 1], roughness: [0, 1], clearcoat: [0, 1], clearcoatRoughness: [0, 1],
     ior: [1, 3], iridescence: [0, 1], iridescenceThickness: [100, 1200],
@@ -98,11 +98,5 @@ export function resolveMaterial(input: MaterialInput | undefined, slot: Material
   }
   // The enamel slot shows SVG colours unless the material brings its own colour.
   if (spec.useSvgColor === undefined && slot === 'enamel' && !spec.color) out.useSvgColor = true
-  return out
-}
-
-function stripUndefined<T extends object>(obj: T): Partial<T> {
-  const out: Partial<T> = {}
-  for (const key of Object.keys(obj) as (keyof T)[]) if (obj[key] !== undefined) out[key] = obj[key]
   return out
 }

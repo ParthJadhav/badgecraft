@@ -5,10 +5,9 @@
  */
 
 import type { BakeOutput } from '../bake/bake'
-import { linearRgb } from '../color'
-import type { ResolvedEnvironment } from '../environment'
+import { linearRgb, srgbToLinear } from '../color'
+import type { ResolvedEnvironment, ResolvedProceduralEnvironment } from '../environment'
 import type { ResolvedMaterial } from '../materials'
-import type { EnvironmentLight, ProceduralEnvironment } from '../types'
 import { decodeHdr } from './hdr'
 import { reliefMesh } from './mesh'
 import { multiply, normalMatrix, perspective, rotation, translation } from './math'
@@ -375,7 +374,7 @@ export class Renderer {
     // Fetch/decode before allocating GPU resources: an in-flight download can
     // outlive the context that requested it.
     const image = env.kind === 'image'
-      ? await this.loadImageEnvironment(env.spec.url, (env.spec.intensity ?? 1) / scale)
+      ? await this.loadImageEnvironment(env.spec.url, env.spec.intensity / scale)
       : null
     if (gl.isContextLost() || generation !== this.generation) {
       throw new Error('badgecraft: environment invalidated by context loss')
@@ -452,31 +451,29 @@ export class Renderer {
     target: WebGLTexture,
     w: number,
     h: number,
-    spec: ProceduralEnvironment,
+    spec: ResolvedProceduralEnvironment,
     scale: number,
   ): void {
     const gl = this.gl
     const p = this.envProgram
-    const intensity = spec.intensity ?? 1
-    const lights = (spec.lights ?? []).slice(0, MAX_LIGHTS)
+    const { intensity } = spec
+    const lights = spec.lights.slice(0, MAX_LIGHTS)
     const dirs = new Float32Array(MAX_LIGHTS * 3)
     const colors = new Float32Array(MAX_LIGHTS * 3)
     const shapes = new Float32Array(MAX_LIGHTS * 4)
-    lights.forEach((l: EnvironmentLight, i) => {
+    lights.forEach((l, i) => {
       const az = (l.azimuth * Math.PI) / 180
       const el = (l.elevation * Math.PI) / 180
       dirs.set([Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)], i * 3)
-      const c = linearRgb(l.color ?? '#ffffff')
-      const k = (l.intensity ?? 1) * intensity
+      const c = linearRgb(l.color)
+      const k = l.intensity * intensity
       colors.set([c[0] * k, c[1] * k, c[2] * k], i * 3)
-      const size = l.size ?? 30
-      const [sw, sh] = Array.isArray(size) ? size : [size, size]
-      const t = (deg: number) => Math.tan((Math.min(deg, 170) * Math.PI) / 360)
-      shapes.set([t(sw), t(sh), l.softness ?? 0.5, l.shape === 'circle' ? 1 : 0], i * 4)
+      const t = (deg: number) => Math.tan((deg * Math.PI) / 360)
+      shapes.set([t(l.size[0]), t(l.size[1]), l.softness, l.shape === 'circle' ? 1 : 0], i * 4)
     })
-    const top = linearRgb(spec.top ?? '#555555').map((v) => v * intensity)
-    const horizon = linearRgb(spec.horizon ?? '#222222').map((v) => v * intensity)
-    const bottom = linearRgb(spec.bottom ?? '#080808').map((v) => v * intensity)
+    const top = linearRgb(spec.top).map((v) => v * intensity)
+    const horizon = linearRgb(spec.horizon).map((v) => v * intensity)
+    const bottom = linearRgb(spec.bottom).map((v) => v * intensity)
 
     gl.useProgram(p.program)
     this.bindTarget(target, 0, w, h)
@@ -519,10 +516,7 @@ export class Renderer {
       const px = ctx.getImageData(0, 0, width, height).data
       data = new Float32Array(width * height * 4)
       const lut = new Float32Array(256)
-      for (let i = 0; i < 256; i++) {
-        const v = i / 255
-        lut[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
-      }
+      for (let i = 0; i < 256; i++) lut[i] = srgbToLinear(i / 255)
       for (let i = 0; i < width * height; i++) {
         data[i * 4] = lut[px[i * 4]]
         data[i * 4 + 1] = lut[px[i * 4 + 1]]

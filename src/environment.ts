@@ -1,5 +1,5 @@
-import type { EnvironmentInput, EnvironmentPreset, ImageEnvironment, ProceduralEnvironment } from './types'
-import { clamp, stableStringify } from './util'
+import type { EnvironmentInput, EnvironmentLight, EnvironmentPreset, ImageEnvironment, ProceduralEnvironment } from './types'
+import { finiteOr, stableStringify } from './util'
 
 /**
  * Procedural HDR studio environments. Light positions are relative to the
@@ -70,40 +70,56 @@ export const environments: Record<EnvironmentPreset, ProceduralEnvironment> = {
   },
 }
 
+/** A light with every field filled in and its size as width × height in degrees. */
+export type ResolvedLight = Required<Omit<EnvironmentLight, 'size'>> & { size: [number, number] }
+
+export interface ResolvedProceduralEnvironment {
+  top: string
+  horizon: string
+  bottom: string
+  intensity: number
+  lights: ResolvedLight[]
+}
+
 export type ResolvedEnvironment =
-  | { kind: 'procedural'; spec: ProceduralEnvironment; key: string }
-  | { kind: 'image'; spec: ImageEnvironment; key: string }
+  | { kind: 'procedural'; spec: ResolvedProceduralEnvironment; key: string }
+  | { kind: 'image'; spec: Required<ImageEnvironment>; key: string }
+
+function resolveProcedural(input: ProceduralEnvironment): ResolvedProceduralEnvironment {
+  return {
+    top: input.top ?? '#555555',
+    horizon: input.horizon ?? '#222222',
+    bottom: input.bottom ?? '#080808',
+    intensity: finiteOr(input.intensity, 1, 0, 10000),
+    lights: (input.lights ?? []).map((light) => {
+      const size = light.size ?? 30
+      const [width, height] = Array.isArray(size) ? size : [size, size]
+      return {
+        azimuth: finiteOr(light.azimuth, 0) % 360,
+        elevation: finiteOr(light.elevation, 0, -90, 90),
+        size: [finiteOr(width, 30, 0.001, 170), finiteOr(height, 30, 0.001, 170)],
+        shape: light.shape ?? 'rect',
+        color: light.color ?? '#ffffff',
+        intensity: finiteOr(light.intensity, 1, 0, 10000),
+        softness: finiteOr(light.softness, 0.5, 0, 1),
+      }
+    }),
+  }
+}
 
 export function resolveEnvironment(input: EnvironmentInput | undefined): ResolvedEnvironment {
   if (!input) input = 'studio'
   if (typeof input === 'string') {
-    const spec = Object.prototype.hasOwnProperty.call(environments, input) ? environments[input as EnvironmentPreset] : undefined
-    if (spec) return { kind: 'procedural', spec, key: `preset:${input}` }
+    if (Object.prototype.hasOwnProperty.call(environments, input)) {
+      return { kind: 'procedural', spec: resolveProcedural(environments[input as EnvironmentPreset]), key: `preset:${input}` }
+    }
     // Any other string is treated as an image URL.
-    return { kind: 'image', spec: { url: input }, key: `url:${input}|1` }
+    return { kind: 'image', spec: { url: input, intensity: 1 }, key: `url:${input}|1` }
   }
-  const finite = (value: number | undefined, fallback: number, lo: number, hi: number) =>
-    typeof value === 'number' && Number.isFinite(value) ? clamp(value, lo, hi) : fallback
-  const intensity = finite(input.intensity, 1, 0, 10000)
   if ('url' in input) {
-    const spec = { url: input.url, intensity }
-    return { kind: 'image', spec, key: `url:${spec.url}|${intensity}` }
+    const spec = { url: input.url, intensity: finiteOr(input.intensity, 1, 0, 10000) }
+    return { kind: 'image', spec, key: `url:${spec.url}|${spec.intensity}` }
   }
-  const spec: ProceduralEnvironment = {
-    ...input,
-    intensity,
-    lights: input.lights?.map((light) => {
-      const size = light.size ?? 30
-      const dimensions = Array.isArray(size) ? size : [size, size]
-      return {
-        ...light,
-        azimuth: finite(light.azimuth, 0, -Infinity, Infinity) % 360,
-        elevation: finite(light.elevation, 0, -90, 90),
-        intensity: finite(light.intensity, 1, 0, 10000),
-        softness: finite(light.softness, 0.5, 0, 1),
-        size: dimensions.map((value) => finite(value, 30, 0.001, 170)) as [number, number],
-      }
-    }),
-  }
+  const spec = resolveProcedural(input)
   return { kind: 'procedural', spec, key: `proc:${stableStringify(spec)}` }
 }

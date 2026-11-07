@@ -24,3 +24,14 @@ export function hashString(str: string, seed = 0): string {
 }
 
 export const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v)
+
+/** `value` clamped to `lo..hi`, or `fallback` when it is not a finite number. */
+export const finiteOr = (value: number | undefined, fallback: number, lo = -Infinity, hi = Infinity) =>
+  typeof value === 'number' && Number.isFinite(value) ? clamp(value, lo, hi) : fallback
+
+/** A copy without the keys whose value is `undefined`, so spreading it never erases a default. */
+export function withoutUndefined<T extends object>(obj: T): Partial<T> {
+  const out: Partial<T> = {}
+  for (const key of Object.keys(obj) as (keyof T)[]) if (obj[key] !== undefined) out[key] = obj[key]
+  return out
+}
