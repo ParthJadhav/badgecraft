@@ -1,10 +1,11 @@
-import { defaults, environments, resolveMaterial, type BadgeOptions, type FrameShape, type Material as MaterialSpec, type MaterialPreset, type ProfileShape } from 'badgecraft'
-import { version } from '../../../package.json'
+import { defaults, resolveMaterial, type BadgeMode, type BadgeOptions, type EnvironmentPreset, type IdleAnimation, type Interaction, type ToneMapping, type FrameShape, type Material as MaterialSpec, type MaterialPreset, type ProfileShape } from 'badgecraft'
+import { CDN_ELEMENT, INSTALL } from '../shared/install'
 import { samples } from '../shared/samples'
 import { isArtworkId, recipeArtwork, type ArtworkId } from '../shared/artwork'
-import { frameChoices, presetNames } from '../shared/finishes'
+import { environmentChoices, frameChoices, presetNames } from '../shared/finishes'
 
 export const MAX_SVG_BYTES = 1024 * 1024
+export const SVG_TOO_LARGE = 'Choose an SVG smaller than 1 MB.'
 export const STORAGE_KEY = 'badgecraft.studio.v2'
 /** Drafts saved before the rename to badgecraft. */
 const LEGACY_STORAGE_KEYS = ['metallic-badge.studio.v2', 'metallic-badge.studio.v1']
@@ -13,7 +14,7 @@ export interface StudioState {
   artwork: ArtworkId | 'custom'
   custom: string
   customName: string
-  mode: 'auto' | 'cloisonne' | 'embossed'
+  mode: BadgeMode
   frame: FrameShape | 'none'
   innerRing: number
   /** Inset of the artwork inside its frame. */
@@ -47,13 +48,13 @@ export interface StudioState {
   domeWidth: number
   smoothing: number
   ao: number
-  environment: keyof typeof environments
+  environment: EnvironmentPreset
   environmentRotation: number
   exposure: number
-  toneMapping: 'neutral' | 'aces' | 'agx' | 'none'
+  toneMapping: ToneMapping
   shadow: number
-  interaction: 'drag' | 'tilt' | 'none'
-  idle: 'none' | 'float' | 'shine'
+  interaction: Interaction
+  idle: IdleAnimation
   tiltMax: number
   poseYaw: number
   posePitch: number
@@ -176,7 +177,7 @@ const choices: Partial<Record<keyof StudioState, readonly string[]>> = {
   frame: frameChoices,
   metal: presetNames, enamel: presetNames, base: presetNames, accent: presetNames,
   profile: values(labeledChoices.profile),
-  environment: Object.keys(environments),
+  environment: environmentChoices,
   toneMapping: values(labeledChoices.toneMapping),
   interaction: values(labeledChoices.interaction),
   idle: values(labeledChoices.idle),
@@ -233,7 +234,7 @@ export function isCustomized(state: StudioState, slot: 'metal' | 'enamel'): bool
 export function validateSvg(source: string): string | null {
   const trimmed = source.trim()
   if (!trimmed) return 'Paste SVG markup or import an .svg file to see your badge.'
-  if (new Blob([trimmed]).size > MAX_SVG_BYTES) return 'Choose an SVG smaller than 1 MB.'
+  if (new Blob([trimmed]).size > MAX_SVG_BYTES) return SVG_TOO_LARGE
   const parsed = new DOMParser().parseFromString(trimmed, 'image/svg+xml')
   if (parsed.querySelector('parsererror') || parsed.documentElement.localName !== 'svg') {
     return 'This SVG could not be read. Check that it has a complete <svg>…</svg> element.'
@@ -287,11 +288,11 @@ export function currentOptions(state: StudioState): Omit<BadgeOptions, 'svg'> {
 
 export type CodeFormat = 'react' | 'vue' | 'element' | 'html' | 'vanilla'
 export const codeFormats: Array<{ id: CodeFormat; label: string; install: string | null; file: string }> = [
-  { id: 'react', label: 'React', install: 'npm install badgecraft', file: 'Award.tsx' },
-  { id: 'vue', label: 'Vue', install: 'npm install badgecraft', file: 'Award.vue' },
-  { id: 'element', label: 'Web Component', install: 'npm install badgecraft', file: 'award.html' },
+  { id: 'react', label: 'React', install: INSTALL, file: 'Award.tsx' },
+  { id: 'vue', label: 'Vue', install: INSTALL, file: 'Award.vue' },
+  { id: 'element', label: 'Web Component', install: INSTALL, file: 'award.html' },
   { id: 'html', label: 'Plain HTML', install: null, file: 'index.html' },
-  { id: 'vanilla', label: 'JavaScript', install: 'npm install badgecraft', file: 'award.js' },
+  { id: 'vanilla', label: 'JavaScript', install: INSTALL, file: 'award.js' },
 ]
 
 /** Only the entries of a plain settings object that differ from their defaults. */
@@ -329,7 +330,7 @@ export function generateCode(state: StudioState, source: string, format: CodeFor
   if (format === 'react') return `import { Badgecraft } from 'badgecraft/react'\n\n${vars(' as const')}\n\nexport default function Award() {\n  return <Badgecraft {...options} svg={svg} size={${size}} alt="Custom badge" />\n}\n`
   if (format === 'vue') return `<script setup>\nimport { Badgecraft } from 'badgecraft/vue'\n\n${vars()}\n</script>\n\n<template>\n  <Badgecraft v-bind="options" :svg="svg" :size="${size}" alt="Custom badge" />\n</template>\n`
   if (format === 'element' || format === 'html') {
-    const module = format === 'html' ? `https://cdn.jsdelivr.net/npm/badgecraft@${version}/dist/element.js` : 'badgecraft/element'
+    const module = format === 'html' ? CDN_ELEMENT : 'badgecraft/element'
     return `<badge-craft id="award" alt="Custom badge" style="width:${size}px;height:${size}px"></badge-craft>\n\n<script type="module">\nimport '${module}'\n\n${vars()}\n\ndocument.querySelector('#award').options = { ...options, svg }\n</script>\n`
   }
   return `import { Badgecraft } from 'badgecraft'\n\n${vars()}\n\n// HTML: <div id="award" aria-label="Custom badge" style="width:${size}px;height:${size}px"></div>\nconst badge = new Badgecraft(document.querySelector('#award'), { ...options, svg })\nawait badge.ready\n\n// When removing this view: badge.destroy()\n`

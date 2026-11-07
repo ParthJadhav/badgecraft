@@ -254,7 +254,7 @@ function LightingDetails({ state, edit }: { state: StudioState; edit: Edit }) {
 }
 
 function MotionDetails({ state, edit }: { state: StudioState; edit: Edit }) {
-  const summary = state.locked ? 'Locked' : state.interaction === 'drag' ? 'Drag to rotate' : state.interaction === 'tilt' ? 'Tilt on hover' : 'Static'
+  const summary = state.locked ? 'Locked' : labeledChoices.interaction.find((choice) => choice.value === state.interaction)?.label
   return (
     <Disclosure title="Motion & state" summary={summary}>
       <Segmented

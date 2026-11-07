@@ -91,10 +91,8 @@ try {
   {
     const { page } = await open('/test.html')
     const results = await page.evaluate(() => window.__results)
-    const expectError = ['invalid', 'missing']
-    for (const [name, result] of Object.entries(results)) {
-      const shouldFail = expectError.includes(name)
-      check(`edge case ${name}`, shouldFail ? result.startsWith('error') : result === 'ready', result)
+    for (const [name, { expectError, result }] of Object.entries(results)) {
+      check(`edge case ${name}`, expectError ? result.startsWith('error') : result === 'ready', result)
     }
     await page.close()
   }

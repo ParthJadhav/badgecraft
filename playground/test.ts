@@ -36,7 +36,7 @@ const cases: Record<string, Omit<BadgeOptions, 'onReady' | 'onError'> & { expect
 
 declare global {
   interface Window {
-    __results: Record<string, 'ready' | string>
+    __results: Record<string, { expectError: boolean; result: 'ready' | string }>
     __ready: boolean
     __cases: Record<string, Badgecraft>
   }
@@ -56,16 +56,15 @@ for (const [name, { expectError, ...options }] of Object.entries(cases)) {
       window.__cases[name] = new Badgecraft(host.firstElementChild as HTMLElement, {
         ...options,
         onReady: () => {
-          window.__results[name] = 'ready'
+          window.__results[name] = { expectError: !!expectError, result: 'ready' }
           resolve()
         },
         onError: (e) => {
-          window.__results[name] = `error: ${e.message}`
+          window.__results[name] = { expectError: !!expectError, result: `error: ${e.message}` }
           resolve()
         },
       })
     }),
   )
-  void expectError
 }
 Promise.all(done).then(() => (window.__ready = true))

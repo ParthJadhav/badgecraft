@@ -7,7 +7,7 @@ import { CodeDialog } from './CodeDialog'
 import { exportPng } from './export-png'
 import { artworkSource, createHistory, historyReducer } from './history'
 import { Inspector, type Edit } from './Inspector'
-import { currentOptions, defaultState, isSampleId, MAX_SVG_BYTES, readSavedDraft, STORAGE_KEY, type StudioState } from './model'
+import { currentOptions, defaultState, isSampleId, MAX_SVG_BYTES, readSavedDraft, STORAGE_KEY, SVG_TOO_LARGE, type StudioState } from './model'
 import { Stage } from './Stage'
 
 interface Start {
@@ -67,7 +67,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
       return
     }
     if (file.size > MAX_SVG_BYTES) {
-      dispatch({ type: 'reject', error: 'Choose an SVG smaller than 1 MB.' })
+      dispatch({ type: 'reject', error: SVG_TOO_LARGE })
       return
     }
     try {
