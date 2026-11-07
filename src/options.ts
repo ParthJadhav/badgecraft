@@ -35,6 +35,9 @@ export const defaults = {
   padding: 0.06,
 }
 
+/** Width and height in CSS pixels of a badge whose host has no size of its own. */
+export const DEFAULT_SIZE = 160
+
 const PROFILE = { round: 0, soft: 1, chamfer: 2 } as const
 const TONE = { neutral: 0, aces: 1, agx: 2, none: 3 } as const
 

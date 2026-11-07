@@ -1,6 +1,6 @@
 import type { Lease } from './cache'
 import { linearRgb } from './color'
-import { resolveOptions, type Resolved } from './options'
+import { DEFAULT_SIZE, resolveOptions, type Resolved } from './options'
 import { reliefMaps } from './pipeline'
 import { Renderer, type BadgeTextures, type EnvTextures } from './render/renderer'
 import { schedule, unschedule, type FrameTask } from './scheduler'
@@ -123,7 +123,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       const style = getComputedStyle(host)
       if (host.clientHeight === 0 && !style.aspectRatio.includes('/')) host.style.aspectRatio = '1 / 1'
       if (host.clientWidth === 0 && style.display === 'inline') host.style.display = 'inline-block'
-      if (host.clientWidth === 0 && !host.style.width) host.style.width = '160px'
+      if (host.clientWidth === 0 && !host.style.width) host.style.width = `${DEFAULT_SIZE}px`
     }
   }
 

@@ -13,7 +13,7 @@ describes those contracts; dated performance reports are historical evidence.
 
 | Area | Files | Relevant checks |
 | --- | --- | --- |
-| Public options, lifecycle, motion | `src/types.ts`, `src/options.ts`, `src/badge.ts`, `src/option-keys.ts` | `test`, `typecheck`, `test:bugbash` |
+| Public options, lifecycle, motion | `src/types.ts`, `src/options.ts`, `src/badge.ts`, `src/bindings.ts` | `test`, `typecheck`, `test:bugbash` |
 | React, Vue, custom element | `src/react/`, `src/vue/`, `src/element/` | `test:package`, `test:browser`, `test:bugbash` |
 | SVG preparation and rasterization | `src/svg/` | `test`, `test:browser`, `test:bugbash`, `test:quality` |
 | Distance fields and worker pool | `src/bake/`, `scripts/build-worker.mjs` | `test`, `test:bugbash`, `perf:profile` |

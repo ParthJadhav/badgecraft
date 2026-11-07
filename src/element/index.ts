@@ -9,6 +9,8 @@
  */
 
 import { Badgecraft as Badge } from '../badge'
+import { forwardHandle } from '../bindings'
+import { DEFAULT_SIZE } from '../options'
 import type { BadgeOptions } from '../types'
 
 export type * from '../types'
@@ -29,7 +31,7 @@ const json: Parser = (v) => {
 /** Preset name or inline JSON object. */
 const nameOrJson: Parser = (v) => (v.trim().startsWith('{') ? json(v) : v)
 
-const attributes: Record<string, [keyof BadgeOptions, Parser]> = {
+const attributes = {
   src: ['svg', text],
   mode: ['mode', text],
   metal: ['metal', nameOrJson],
@@ -55,7 +57,12 @@ const attributes: Record<string, [keyof BadgeOptions, Parser]> = {
   shadow: ['shadow', number],
   quality: ['quality', numberOrAuto],
   padding: ['padding', number],
-}
+} satisfies Record<string, [keyof BadgeOptions, Parser]>
+
+// Compile-time guard: every badge option has an attribute (artwork can also come from children; callbacks are events).
+type MissingAttribute = Exclude<keyof BadgeOptions, (typeof attributes)[keyof typeof attributes][0] | 'onReady' | 'onError'>
+const exhaustive: MissingAttribute extends never ? true : MissingAttribute = true
+void exhaustive
 
 export interface BadgecraftElement extends HTMLElement {
   /** Options set from JavaScript; merged over attributes. */
@@ -74,6 +81,7 @@ function createElementClass(): CustomElementConstructor {
     }
 
     private badge: Badge | null = null
+    private handle = forwardHandle(() => this.badge)
     private container: HTMLDivElement
     private extra: Partial<BadgeOptions> = {}
     private generatedLabel: string | null = null
@@ -90,7 +98,7 @@ function createElementClass(): CustomElementConstructor {
       const root = this.attachShadow({ mode: 'open' })
       const style = document.createElement('style')
       style.textContent =
-        ':host{display:inline-block;position:relative;width:160px;height:160px}:host([hidden]){display:none}div{width:100%;height:100%}'
+        `:host{display:inline-block;position:relative;width:${DEFAULT_SIZE}px;height:${DEFAULT_SIZE}px}:host([hidden]){display:none}div{width:100%;height:100%}`
       this.container = document.createElement('div')
       this.container.setAttribute('part', 'badge')
       root.append(style, this.container)
@@ -140,19 +148,19 @@ function createElementClass(): CustomElementConstructor {
     }
 
     spin(turns?: number): void {
-      this.badge?.spin(turns)
+      this.handle.spin(turns)
     }
 
     glint(): void {
-      this.badge?.glint()
+      this.handle.glint()
     }
 
     toDataURL(type?: string, quality?: number): string {
-      return this.badge?.toDataURL(type, quality) ?? ''
+      return this.handle.toDataURL(type, quality)
     }
 
     toBlob(type?: string, quality?: number): Promise<Blob | null> {
-      return this.badge?.toBlob(type, quality) ?? Promise.resolve(null)
+      return this.handle.toBlob(type, quality)
     }
 
     private sync(): void {
@@ -187,7 +195,7 @@ function createElementClass(): CustomElementConstructor {
         this.generatedLabel = label
       }
       const out: Record<string, unknown> = {}
-      for (const [attr, [key, parse]] of Object.entries(attributes)) {
+      for (const [attr, [key, parse]] of Object.entries(attributes) as [string, [keyof BadgeOptions, Parser]][]) {
         const value = this.getAttribute(attr)
         if (value !== null) {
           const parsed = parse(value)

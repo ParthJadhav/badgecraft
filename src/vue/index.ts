@@ -9,7 +9,8 @@ import {
   type PropType,
 } from 'vue'
 import { Badgecraft as Badge } from '../badge'
-import { cssSize, pickOptions } from '../option-keys'
+import { cssSize, forwardHandle, pickOptions } from '../bindings'
+import { DEFAULT_SIZE } from '../options'
 import type {
   BadgeMode,
   BadgeOptions,
@@ -65,7 +66,7 @@ export const Badgecraft = defineComponent({
     quality: [Number, String] as PropType<number | 'auto'>,
     padding: Number,
     /** Width and height (number = px). Default 160. */
-    size: { type: [Number, String], default: 160 },
+    size: { type: [Number, String], default: DEFAULT_SIZE },
     /** Accessible label. */
     alt: String,
   },
@@ -92,13 +93,7 @@ export const Badgecraft = defineComponent({
       badge = null
     })
 
-    expose({
-      spin: (turns?: number) => badge?.spin(turns),
-      glint: () => badge?.glint(),
-      toDataURL: (type?: string, quality?: number) => badge?.toDataURL(type, quality) ?? '',
-      toBlob: (type?: string, quality?: number) => badge?.toBlob(type, quality) ?? Promise.resolve(null),
-      instance: () => badge,
-    })
+    expose({ ...forwardHandle(() => badge), instance: () => badge })
 
     return () => {
       const dim = cssSize(props.size)
@@ -111,6 +106,11 @@ export const Badgecraft = defineComponent({
     }
   },
 })
+
+// Compile-time guard: every badge option is a prop (or, for callbacks, an event).
+type MissingProp = Exclude<keyof BadgeOptions, keyof InstanceType<typeof Badgecraft>['$props']>
+const exhaustive: MissingProp extends never ? true : MissingProp = true
+void exhaustive
 
 /** `app.use(BadgecraftPlugin)` registers `<Badgecraft>` globally. */
 export const BadgecraftPlugin = {

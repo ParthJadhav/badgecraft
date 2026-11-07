@@ -1,4 +1,7 @@
-import type { BadgeOptions } from './types'
+/** What the React, Vue and custom-element bindings share. */
+import type { Badgecraft } from './badge'
+import { DEFAULT_SIZE } from './options'
+import type { BadgeOptions, BadgecraftHandle } from './types'
 
 /** Every key of BadgeOptions, used by the framework wrappers to split props. */
 export const optionKeys = [
@@ -45,7 +48,17 @@ export function pickOptions(source: Record<string, unknown>): BadgeOptions {
   return out as unknown as BadgeOptions
 }
 
-export function cssSize(size: number | string | undefined, fallback = 160): string {
-  const s = size ?? fallback
+export function cssSize(size: number | string | undefined): string {
+  const s = size ?? DEFAULT_SIZE
   return typeof s === 'number' ? `${s}px` : s
+}
+
+/** The handle of whichever badge `current` returns. Before mount, calls do nothing and exports are empty. */
+export function forwardHandle(current: () => Badgecraft | null): BadgecraftHandle {
+  return {
+    spin: (turns) => current()?.spin(turns),
+    glint: () => current()?.glint(),
+    toDataURL: (type, quality) => current()?.toDataURL(type, quality) ?? '',
+    toBlob: (type, quality) => current()?.toBlob(type, quality) ?? Promise.resolve(null),
+  }
 }
