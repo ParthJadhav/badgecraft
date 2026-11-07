@@ -113,7 +113,7 @@ export function resolveEnvironment(input: EnvironmentInput | undefined): Resolve
     if (Object.prototype.hasOwnProperty.call(environments, input)) {
       return { kind: 'procedural', spec: resolveProcedural(environments[input as EnvironmentPreset]), key: `preset:${input}` }
     }
-    return { kind: 'image', spec: { url: input, intensity: 1 }, key: `url:${input}|1` }
+    input = { url: input }
   }
   if ('url' in input) {
     const spec = { url: input.url, intensity: finiteOr(input.intensity, 1, 0, 10000) }

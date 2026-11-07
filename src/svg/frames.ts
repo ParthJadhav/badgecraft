@@ -5,7 +5,7 @@ type Pt = [number, number]
 const f = (n: number) => Math.round(n * 1000) / 1000
 
 /** Closed polygon path with rounded corners. */
-export function roundedPolygon(points: Pt[], radius: number): string {
+function roundedPolygon(points: Pt[], radius: number): string {
   const n = points.length
   let d = ''
   for (let i = 0; i < n; i++) {

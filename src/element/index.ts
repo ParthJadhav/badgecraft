@@ -212,14 +212,12 @@ function createElementClass(): CustomElementConstructor {
       }
       if (out.svg === undefined) return null
       out.onReady = () => {
-        this.readyResolve()
         this.dispatchEvent(new CustomEvent('ready'))
-        ;(this.extra.onReady as (() => void) | undefined)?.()
+        this.extra.onReady?.()
       }
       out.onError = (error: Error) => {
-        this.readyReject(error)
         this.dispatchEvent(new CustomEvent('error', { detail: error }))
-        ;(this.extra.onError as ((e: Error) => void) | undefined)?.(error)
+        this.extra.onError?.(error)
       }
       return out as unknown as BadgeOptions
     }

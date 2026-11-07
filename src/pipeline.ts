@@ -4,21 +4,11 @@ import { PromiseLru } from './cache'
 import type { BakeSettings } from './options'
 import { prepareSvg } from './svg/prepare'
 import { rasterizeSvg } from './svg/rasterize'
-import { hashString } from './util'
+import { hashString, stableStringify } from './util'
 
 /** SVG → relief maps. Runs the DOM work here and the heavy lifting in a worker. */
 async function bakeSvg(source: string, settings: BakeSettings, size: number): Promise<BakeOutput> {
-  const prepared = prepareSvg(
-    source,
-    {
-      mode: settings.mode,
-      color: settings.color,
-      frame: settings.frame,
-      outline: settings.outline,
-      autoOutline: settings.autoOutline,
-    },
-    size,
-  )
+  const prepared = prepareSvg(source, settings.prepare, size)
   const [roles, slotsA, slotsB, albedo] = await Promise.all([
     rasterizeSvg(prepared.roles, size, '#000'),
     rasterizeSvg(prepared.slotsA, size, '#000'),
@@ -31,19 +21,7 @@ async function bakeSvg(source: string, settings: BakeSettings, size: number): Pr
     slotsA,
     slotsB,
     albedo,
-    params: {
-      depth: settings.depth,
-      rim: settings.rim,
-      fillHoles: settings.fillHoles,
-      floor: settings.floor,
-      profile: settings.profile,
-      bevel: settings.bevel,
-      edge: settings.edge,
-      enamelLevel: settings.enamelLevel,
-      enamelDome: settings.enamelDome,
-      domeWidth: settings.domeWidth,
-      smoothing: settings.smoothing,
-    },
+    params: settings.params,
   })
 }
 
@@ -55,7 +33,7 @@ const bakes = new PromiseLru<BakeOutput>({
 })
 
 /** The cache key of the relief maps for `source`, and a bake shared by every badge asking for the same key. */
-export function reliefMaps(source: string, settings: BakeSettings, bakeKey: string, size: number): { key: string; bake: () => Promise<BakeOutput> } {
-  const key = `${hashString(source)}:${hashString(bakeKey)}:${size}`
+export function reliefMaps(source: string, settings: BakeSettings, size: number): { key: string; bake: () => Promise<BakeOutput> } {
+  const key = `${hashString(source)}:${hashString(stableStringify(settings))}:${size}`
   return { key, bake: () => bakes.get(key, () => bakeSvg(source, settings, size)) }
 }

@@ -15,6 +15,7 @@ import { multiply, normalMatrix, perspective, rotation, translation } from './ma
 import {
   badgeFragment,
   badgeVertex,
+  brushDirectionCodes,
   envGenerateFragment,
   fullscreenVertex,
   irradianceFragment,
@@ -79,7 +80,6 @@ interface Program {
 const ENV_WIDTH = 512
 const ENV_LEVELS = 6
 const IRR_WIDTH = 64
-const BRUSH_DIRS = { circular: 0, radial: 1, horizontal: 2, vertical: 3 } as const
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type)!
@@ -595,7 +595,6 @@ export class Renderer {
       gl.uniform1i(s.u.uSurface, 0)
       gl.uniform1f(s.u.uZ, -thickness - 0.01)
       gl.uniform1f(s.u.uOffset, 0.018)
-      gl.uniform1f(s.u.uSpread, 1)
       gl.uniform1f(s.u.uOpacity, p.shadow)
       gl.uniform1f(s.u.uBlur, 0.022 * p.maps.size)
       gl.bindVertexArray(this.shadowQuad)
@@ -689,7 +688,7 @@ export class Renderer {
       b[offset + 2] = m.iridescenceThickness
       b[offset + 3] = m.flakes
       c[offset] = m.brushed
-      c[offset + 1] = BRUSH_DIRS[m.brushDirection] ?? 0
+      c[offset + 1] = brushDirectionCodes[m.brushDirection] ?? 0
       c[offset + 2] = m.flakeScale
       c[offset + 3] = m.emissive
     })

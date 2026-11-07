@@ -104,7 +104,7 @@ export interface FrameOptions {
   shape?: FrameShape
   /** Custom frame path in a 0..100 coordinate space. */
   path?: string
-  /** Inset of the artwork inside the frame (fraction of the frame, default 0.2). */
+  /** Inset of the artwork inside the frame (fraction of the frame, default 0.22). */
   padding?: number
   /** Material slot used for the frame's backplate (default `base`). */
   material?: MaterialSlot

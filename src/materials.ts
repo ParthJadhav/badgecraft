@@ -70,7 +70,7 @@ export const materials: Record<MaterialPreset, Material> = {
   obsidian: { color: '#0e0e10', metalness: 0, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03 },
 }
 
-export const defaultSlotMaterials: Record<MaterialSlot, MaterialInput> = {
+const defaultSlotMaterials: Record<MaterialSlot, MaterialInput> = {
   metal: 'gold',
   enamel: 'enamel',
   base: 'onyx',

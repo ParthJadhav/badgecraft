@@ -11,6 +11,7 @@
 import { edt2dNearest, INF, insideDistance, signedDistance } from './edt'
 import { fastBlur, gaussianBlur, maskedBlur, sampleBilinear } from './filters'
 import { maskChannel, type MaskPass, type maskPasses } from './masks'
+import type { ProfileShape } from '../types'
 import { upperMedian } from './median'
 
 export interface BakeParams {
@@ -21,7 +22,7 @@ export interface BakeParams {
   fillHoles: boolean
   /** Floor height relative to wire tops. */
   floor: number
-  /** 0 = round, 1 = soft, 2 = chamfer */
+  /** A value of `profileKinds`. */
   profile: number
   /** Bevel width of raised fills (fraction of size). */
   bevel: number
@@ -62,14 +63,17 @@ export interface BakeOutput {
 /** Wires are shaped like tubes: height above the floor ≈ this × half-width. */
 const TUBE_ASPECT = 0.6
 
+/** Wire cross-sections, as `profileCurve` kinds. */
+export const profileKinds = { round: 0, soft: 1, chamfer: 2 } as const satisfies Record<ProfileShape, number>
+
 export function profileCurve(t: number, kind: number): number {
   if (t <= 0) return 0
   if (t >= 1) return 1
-  if (kind === 0) {
+  if (kind === profileKinds.round) {
     const u = 1 - t
     return Math.sqrt(1 - u * u)
   }
-  if (kind === 1) return Math.sin((t * Math.PI) / 2)
+  if (kind === profileKinds.soft) return Math.sin((t * Math.PI) / 2)
   return t
 }
 
@@ -260,7 +264,7 @@ export function bake(input: BakeInput): BakeOutput {
   for (let i = 0; i < n; i++) {
     if (silhouette[i] <= 0) continue
     covered += silhouette[i]
-    const e = sd[i] <= 0 ? 0 : profileCurve(sd[i] / edgePx, 0)
+    const e = sd[i] <= 0 ? 0 : profileCurve(sd[i] / edgePx, profileKinds.round)
     const body = floor * e
     const cu = up[i]
     const ci = inset[i]

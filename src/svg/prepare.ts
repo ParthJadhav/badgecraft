@@ -6,7 +6,7 @@
  */
 
 import { maskPasses, type MaskPass } from '../bake/masks'
-import type { ResolvedFrame } from '../options'
+import { defaults } from '../options'
 import type { BadgeMode, MaterialSlot } from '../types'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -32,14 +32,20 @@ interface ElementInfo {
   outline: Geom | null
 }
 
+/** A frame with every choice made: the outline path, artwork inset, inner ring and backplate slot. */
+export interface ResolvedFrame {
+  path: string
+  padding: number
+  innerRing: number
+  material: MaterialSlot
+}
+
 export interface PrepareOptions {
   mode: BadgeMode
   color: string
   frame: ResolvedFrame | null
   /** Wire width around filled shapes as a fraction of the badge, or 'auto'. */
   outline: number | 'auto'
-  /** Outline width used when `outline` is 'auto' and the artwork calls for it. */
-  autoOutline: number
 }
 
 export interface PreparedSvg {
@@ -388,7 +394,7 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
     const outline =
       options.outline === 'auto'
         ? mode === 'cloisonne' && !hasStrokes && fillColors.size > 1
-          ? options.autoOutline
+          ? defaults.autoOutline
           : 0
         : Math.max(0, options.outline)
 

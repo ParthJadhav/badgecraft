@@ -1,7 +1,10 @@
 import { resolveEnvironment, type ResolvedEnvironment } from './environment'
 import { resolveMaterial, type ResolvedMaterial } from './materials'
+import { profileKinds, type BakeParams } from './bake/bake'
+import { toneMappingCodes } from './render/shaders'
 import { framePaths } from './svg/frames'
-import type { BadgeMode, BadgeOptions, FrameOptions, IdleAnimation, Interaction, MaterialSlot, ToneMapping } from './types'
+import type { PrepareOptions, ResolvedFrame } from './svg/prepare'
+import type { BadgeMode, BadgeOptions, FrameOptions, IdleAnimation, Interaction, ToneMapping } from './types'
 import { clamp, finiteOr, stableStringify, withoutUndefined } from './util'
 
 export const defaults = {
@@ -38,35 +41,13 @@ export const defaults = {
 /** Width and height in CSS pixels of a badge whose host has no size of its own. */
 export const DEFAULT_SIZE = 160
 
-const PROFILE = { round: 0, soft: 1, chamfer: 2 } as const
-const TONE = { neutral: 0, aces: 1, agx: 2, none: 3 } as const
+/** The library's frame inset when `frame.padding` is not set. */
+const FRAME_PADDING = 0.22
 
-/** A frame with every choice made: the outline path, artwork inset, inner ring and backplate slot. */
-export interface ResolvedFrame {
-  path: string
-  padding: number
-  innerRing: number
-  material: MaterialSlot
-}
-
-/** Options that change the baked relief maps (expensive). */
+/** Options that change the baked relief maps (expensive): the SVG stage's input and the bake's. */
 export interface BakeSettings {
-  depth: number
-  mode: BadgeMode
-  color: string
-  frame: ResolvedFrame | null
-  rim: number
-  outline: number | 'auto'
-  autoOutline: number
-  fillHoles: boolean
-  floor: number
-  profile: number
-  bevel: number
-  edge: number
-  enamelLevel: number
-  enamelDome: number
-  domeWidth: number
-  smoothing: number
+  prepare: PrepareOptions
+  params: BakeParams
 }
 
 /** Options applied at draw time (cheap). */
@@ -103,7 +84,7 @@ function resolveFrame(input: BadgeOptions['frame']): ResolvedFrame | null {
   const shape = frame.shape ?? 'circle'
   return {
     path: frame.path ?? (Object.prototype.hasOwnProperty.call(framePaths, shape) ? framePaths[shape] : framePaths.circle),
-    padding: finiteOr(frame.padding, 0.22, 0, 0.45),
+    padding: finiteOr(frame.padding, FRAME_PADDING, 0, 0.45),
     innerRing: finiteOr(frame.innerRing, 0, 0, 0.3),
     material: frame.material ?? 'base',
   }
@@ -111,25 +92,26 @@ function resolveFrame(input: BadgeOptions['frame']): ResolvedFrame | null {
 
 export function resolveOptions(o: BadgeOptions): Resolved {
   const r = { ...defaults.relief, ...withoutUndefined(o.relief ?? {}) }
-  const frame = resolveFrame(o.frame)
-
   const bake: BakeSettings = {
-    depth: finiteOr(r.depth, defaults.relief.depth, 0.001, 0.5),
-    mode: o.mode ?? defaults.mode,
-    color: o.color ?? defaults.color,
-    frame,
-    rim: finiteOr(o.rim, defaults.rim, 0, 0.3),
-    outline: o.outline === undefined || o.outline === 'auto' ? 'auto' : finiteOr(o.outline, 0, 0, 0.3),
-    autoOutline: defaults.autoOutline,
-    fillHoles: o.fillHoles ?? defaults.fillHoles,
-    floor: finiteOr(r.floor, defaults.relief.floor, 0, 0.95),
-    profile: PROFILE[r.profile] ?? 0,
-    bevel: finiteOr(r.bevel, defaults.relief.bevel, 0.001, 0.5),
-    edge: finiteOr(r.edge, defaults.relief.edge, 0.001, 0.2),
-    enamelLevel: finiteOr(r.enamelLevel, defaults.relief.enamelLevel, 0, 1),
-    enamelDome: finiteOr(r.enamelDome, defaults.relief.enamelDome, -1, 1),
-    domeWidth: finiteOr(r.domeWidth, defaults.relief.domeWidth, 0.001, 0.5),
-    smoothing: finiteOr(r.smoothing, defaults.relief.smoothing, 0, 8),
+    prepare: {
+      mode: o.mode ?? defaults.mode,
+      color: o.color ?? defaults.color,
+      frame: resolveFrame(o.frame),
+      outline: o.outline === undefined || o.outline === 'auto' ? 'auto' : finiteOr(o.outline, 0, 0, 0.3),
+    },
+    params: {
+      depth: finiteOr(r.depth, defaults.relief.depth, 0.001, 0.5),
+      rim: finiteOr(o.rim, defaults.rim, 0, 0.3),
+      fillHoles: o.fillHoles ?? defaults.fillHoles,
+      floor: finiteOr(r.floor, defaults.relief.floor, 0, 0.95),
+      profile: profileKinds[r.profile] ?? 0,
+      bevel: finiteOr(r.bevel, defaults.relief.bevel, 0.001, 0.5),
+      edge: finiteOr(r.edge, defaults.relief.edge, 0.001, 0.2),
+      enamelLevel: finiteOr(r.enamelLevel, defaults.relief.enamelLevel, 0, 1),
+      enamelDome: finiteOr(r.enamelDome, defaults.relief.enamelDome, -1, 1),
+      domeWidth: finiteOr(r.domeWidth, defaults.relief.domeWidth, 0.001, 0.5),
+      smoothing: finiteOr(r.smoothing, defaults.relief.smoothing, 0, 8),
+    },
   }
 
   const render: RenderSettings = {
@@ -142,10 +124,10 @@ export function resolveOptions(o: BadgeOptions): Resolved {
     environment: resolveEnvironment(o.environment),
     envRotation: ((finiteOr(o.environmentRotation, 0) % 360) * Math.PI) / 180,
     thickness: finiteOr(r.thickness, defaults.relief.thickness, 0, 0.5),
-    edge: bake.edge,
+    edge: bake.params.edge,
     ao: finiteOr(r.ao, defaults.relief.ao, 0, 1),
     exposure: finiteOr(o.exposure, defaults.exposure, 0, 16),
-    toneMapping: TONE[o.toneMapping ?? defaults.toneMapping] ?? 0,
+    toneMapping: toneMappingCodes[o.toneMapping ?? defaults.toneMapping] ?? 0,
     interaction: o.interaction ?? defaults.interaction,
     tiltMax: finiteOr(o.tiltMax, defaults.tiltMax, 0, 80),
     pose: {
