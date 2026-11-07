@@ -5,6 +5,7 @@
  * original artwork.
  */
 
+import { maskPasses, type MaskPass } from '../bake/masks'
 import type { BadgeMode, FrameOptions, MaterialSlot } from '../types'
 import { framePaths } from './frames'
 
@@ -215,13 +216,12 @@ function paintVisible(paint: string, opacity: string): boolean {
   return parseFloat(opacity || '1') > 0.004
 }
 
-type PassKind = 'roles' | 'slotsA' | 'slotsB' | 'albedo'
+type PassKind = MaskPass | 'albedo'
 
-function passColor(kind: PassKind, g: Geom): string {
-  const on = (b: boolean) => (b ? 'ff' : '00')
-  if (kind === 'roles') return `#${on(g.role === 'wire')}${on(g.role === 'raised')}${on(g.role === 'inset')}`
-  if (kind === 'slotsA') return `#${on(g.role === 'flat')}${on(g.slot === 'accent')}${on(g.slot === 'base')}`
-  return `#${on(g.slot === 'metal')}${on(g.slot === 'enamel')}00`
+function passColor(kind: MaskPass, g: Geom): string {
+  const names: readonly string[] = maskPasses[kind]
+  const on = (channel: number) => (names[channel] === g.role || names[channel] === g.slot ? 'ff' : '00')
+  return `#${on(0)}${on(1)}${on(2)}`
 }
 
 function buildPass(

@@ -10,6 +10,7 @@
 
 import { edt2dNearest, INF, insideDistance, signedDistance } from './edt'
 import { fastBlur, gaussianBlur, maskedBlur, sampleBilinear } from './filters'
+import { maskChannel, type MaskPass, type maskPasses } from './masks'
 import { upperMedian } from './median'
 
 export interface BakeParams {
@@ -38,11 +39,9 @@ type Pixels = Uint8ClampedArray | Uint8Array
 
 export interface BakeInput {
   size: number
-  /** R = wire strokes, G = raised fills, B = inset fills */
+  /** Coverage masks, one per channel as listed in `maskPasses`. */
   roles: Pixels
-  /** R = flat fills, G = accent slot, B = base slot */
   slotsA: Pixels
-  /** R = metal slot, G = enamel slot */
   slotsB: Pixels
   /** SVG colours with straight alpha */
   albedo: Pixels
@@ -74,7 +73,10 @@ export function profileCurve(t: number, kind: number): number {
   return t
 }
 
-function channel(src: Pixels, c: number, n: number): Float32Array {
+function mask<P extends MaskPass>(input: BakeInput, pass: P, name: (typeof maskPasses)[P][number]): Float32Array {
+  const src = input[pass]
+  const c = maskChannel(pass, name)
+  const n = input.size * input.size
   const out = new Float32Array(n)
   for (let i = 0; i < n; i++) out[i] = src[i * 4 + c] / 255
   return out
@@ -188,14 +190,14 @@ export function bake(input: BakeInput): BakeOutput {
   const domePx = Math.max(1, params.domeWidth * size)
   const floor = params.floor
 
-  const wire = channel(input.roles, 0, n)
-  const raisedF = channel(input.roles, 1, n)
-  const inset = channel(input.roles, 2, n)
-  const flat = channel(input.slotsA, 0, n)
-  const accent = channel(input.slotsA, 1, n)
-  const base = channel(input.slotsA, 2, n)
-  const metal = channel(input.slotsB, 0, n)
-  const enamel = channel(input.slotsB, 1, n)
+  const wire = mask(input, 'roles', 'wire')
+  const raisedF = mask(input, 'roles', 'raised')
+  const inset = mask(input, 'roles', 'inset')
+  const flat = mask(input, 'slotsA', 'flat')
+  const accent = mask(input, 'slotsA', 'accent')
+  const base = mask(input, 'slotsA', 'base')
+  const metal = mask(input, 'slotsB', 'metal')
+  const enamel = mask(input, 'slotsB', 'enamel')
 
   const union = new Float32Array(n)
   for (let i = 0; i < n; i++) union[i] = Math.min(1, wire[i] + raisedF[i] + inset[i] + flat[i])
