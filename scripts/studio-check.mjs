@@ -4,15 +4,12 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { transform, build } from 'esbuild'
 import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
-import { chromium } from 'playwright'
-import { createServer } from 'vite'
 import { startStudio } from '../cli/studio.mjs'
+import { launchChrome, servePlayground } from './lib/browser.mjs'
 
-const root = fileURLToPath(new URL('../playground', import.meta.url))
 const built = process.argv.includes('--built')
-const app = built ? await startStudio({ port: 0 }) : null
-const server = app?.server ?? await createServer({ configFile: `${root}/vite.config.ts`, logLevel: 'error', server: { port: 5199 } })
-if (!built) await server.listen()
+const app = built ? await startStudio({ port: 0 }) : await servePlayground()
+const { server } = app
 // A nested mount catches absolute asset URLs that break on static hosts.
 if (built) {
   const [serve] = server.listeners('request')
@@ -27,7 +24,7 @@ let browser
 const artwork = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#ed6388" d="M50 5 95 90H5z"/><text x="30" y="70">A &amp; B</text></svg>'
 const artifactDir = fileURLToPath(new URL('../artifacts/studio-check', import.meta.url))
 await mkdir(artifactDir, { recursive: true })
-const base = app ? `${app.url}/demo/badgecraft` : 'http://localhost:5199'
+const base = built ? `${app.url}/demo/badgecraft` : app.url
 let checks = 0
 const check = (name, condition) => { assert.ok(condition, name); console.log(`✓ ${name}`); checks++ }
 const radio = (page, name, value) => page.locator(`input[name=${name}][value="${value}"]`)
@@ -39,7 +36,7 @@ const exportEnabled = (page) => page.waitForFunction(() => !document.querySelect
 const codeFormats = { react: 'React', vue: 'Vue', element: 'Web Component', html: 'Plain HTML', vanilla: 'JavaScript' }
 
 try {
-  browser = await chromium.launch({ channel: 'chrome' })
+  browser = await launchChrome()
   const context = await browser.newContext({ viewport: { width: 1360, height: 1000 }, permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await context.newPage()
   const errors = []
@@ -124,7 +121,7 @@ try {
       const data = badge.canvas.getContext('2d').getImageData(0, 0, badge.canvas.width, badge.canvas.height).data
       return data.some((value, index) => index % 4 === 3 && value > 200)
     } finally { badge.destroy(); host.remove() }
-  }, { snippet: codeByFormat.vanilla, source: root })
+  }, { snippet: codeByFormat.vanilla, source: fileURLToPath(new URL('../playground', import.meta.url)) })
   check('generated recipe renders a nonblank badge', generatedWorks)
 
   if (built) {

@@ -1,14 +1,9 @@
 // End-to-end checks in a real browser (headless Google Chrome via Playwright).
 // Serves the playground with Vite and asserts on rendered pixels and behaviour.
-import { chromium } from 'playwright'
-import { createServer } from 'vite'
-import { fileURLToPath } from 'node:url'
+import { chromeFlags, launchChrome, servePlayground } from './lib/browser.mjs'
 
-const root = fileURLToPath(new URL('../playground', import.meta.url))
-const server = await createServer({ configFile: `${root}/vite.config.ts`, logLevel: 'error', server: { port: 5199 } })
-await server.listen()
-const base = 'http://localhost:5199'
-const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] })
+const { server, url: base } = await servePlayground()
+const browser = await launchChrome(chromeFlags.gpuOrSoftware)
 
 let failures = 0
 const check = (name, ok, detail = '') => {

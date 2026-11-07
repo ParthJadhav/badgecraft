@@ -1,12 +1,9 @@
 // Adversarial API/lifecycle checks in installed Google Chrome.
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright'
-import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
+import { chromeFlags, launchChrome, servePlayground } from './lib/browser.mjs'
 
-const root = fileURLToPath(new URL('../playground', import.meta.url))
-const server = await createServer({ configFile: `${root}/vite.config.ts`, logLevel: 'error', server: { port: 5201, strictPort: true } })
-await server.listen()
+const { server, url: base } = await servePlayground()
 let browser
 let failures = 0
 async function check(name, fn, fallback = false) {
@@ -19,7 +16,7 @@ async function check(name, fn, fallback = false) {
       const get = HTMLCanvasElement.prototype.getContext
       HTMLCanvasElement.prototype.getContext = function(type, ...args) { return type === 'webgl2' ? null : get.call(this, type, ...args) }
     })
-    await page.goto('http://localhost:5201/test.html')
+    await page.goto(`${base}/test.html`)
     await page.waitForFunction(() => window.__ready)
     await page.evaluate(async (srcBase) => {
       window.srcBase = srcBase
@@ -42,7 +39,7 @@ async function check(name, fn, fallback = false) {
   finally { clearTimeout(timeout); await page.close() }
 }
 try {
-  browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] })
+  browser = await launchChrome(chromeFlags.gpuOrSoftware)
   await check('destroy settles pending ready', async () => { const b = make(); b.destroy(); return await settle(b.ready) === 'rejected' })
   await check('destroy suppresses late load errors', async () => {
     let errors = 0

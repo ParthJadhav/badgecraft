@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { chromium } from 'playwright'
+import { chromeFlags, launchChrome } from './lib/browser.mjs'
 
 export async function checkEmbeds(packageRoot) {
-  const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+  const browser = await launchChrome(chromeFlags.software)
   try {
     const page = await browser.newPage()
     const errors = []

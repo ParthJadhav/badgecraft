@@ -1,15 +1,13 @@
 // Diagnostic profiling and uninstrumented, paired A/B measurement in Chrome.
 // node scripts/profile.mjs artifacts/profile [--baseline artifacts/source-snapshot]
 // A baseline directory must contain a complete src/ snapshot, including worker-code.generated.ts.
-import { chromium } from 'playwright'
-import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve, relative, join } from 'node:path'
 import os from 'node:os'
 import { assertFreshReport, assertStableSource, fileHashes, sourceHash, verifyBaseline } from './lib/performance-baseline.mjs'
+import { chromeFlags, launchChrome, servePlayground } from './lib/browser.mjs'
 
-const root = fileURLToPath(new URL('../playground', import.meta.url))
 const sourceRoot = fileURLToPath(new URL('../src', import.meta.url))
 const projectRoot = fileURLToPath(new URL('..', import.meta.url))
 const args = process.argv.slice(2)
@@ -50,8 +48,8 @@ try {
   for (const variant of baseline ? ['baseline', 'candidate'] : ['candidate']) {
     const dir = variant === 'baseline' ? resolve(baseline, 'src') : sourceRoot
     report.sources[variant] = { directory: dir, sha256: await sourceHash(dir) }
-    const server = await createServer({ configFile: `${root}/vite.config.ts`, logLevel: 'error',
-      server: { port: variant === 'baseline' ? 5196 : 5195, strictPort: true, hmr: false,
+    const { server, url } = await servePlayground({
+      server: { hmr: false,
         headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' } },
       plugins: variant === 'baseline' ? [{ name: 'profile-baseline', enforce: 'pre', async load(id) {
         const path = id.split('?')[0]
@@ -59,20 +57,19 @@ try {
         return readFile(join(dir, relative(sourceRoot, path)), 'utf8')
       } }] : [],
     })
-    servers.push({ variant, server })
-    await server.listen()
+    servers.push({ variant, server, url })
   }
-  browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
+  browser = await launchChrome(chromeFlags.gpu)
   report.browser = browser.version()
   async function run(variant, workload, diagnostic, round) {
-    const server = servers.find(s => s.variant === variant).server
+    const { url } = servers.find(s => s.variant === variant)
     const context = await browser.newContext({ viewport: { width: 1400, height: 1100 }, deviceScaleFactor: workload.dpr })
     try {
       const page = await context.newPage()
       const errors = []
       page.on('pageerror', e => errors.push(e.message))
       page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
-      await page.goto(`http://localhost:${server.config.server.port}/performance.html`)
+      await page.goto(`${url}/performance.html`)
       // Module download/transform is excluded. Startup measures constructor ->
       // ready directly in-page, with fresh library caches for each new context.
       await page.evaluate(async () => { window.fixture = await import('/performance.js') })
