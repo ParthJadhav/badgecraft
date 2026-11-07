@@ -1,4 +1,4 @@
-import { materials, type EnvironmentPreset, type FrameShape, type MaterialPreset } from 'badgecraft'
+import { environments, framePaths, materials, type EnvironmentPreset, type FrameShape, type MaterialPreset } from 'badgecraft'
 
 export const presetNames = Object.keys(materials) as MaterialPreset[]
 
@@ -34,8 +34,8 @@ export function swatch(name: MaterialPreset): string {
   return `radial-gradient(circle at 32% 26%, color-mix(in oklab, ${tint}, #fff 35%) 0, ${tint} 45%, color-mix(in oklab, ${tint}, #000 30%) 100%)`
 }
 
-export const frameChoices: Array<FrameShape | 'none'> = ['none', 'circle', 'hexagon', 'octagon', 'shield', 'square', 'diamond', 'star']
-export const environmentChoices: EnvironmentPreset[] = ['studio', 'soft', 'sunset', 'night', 'neon']
+export const frameChoices: Array<FrameShape | 'none'> = ['none', ...(Object.keys(framePaths) as FrameShape[])]
+export const environmentChoices = Object.keys(environments) as EnvironmentPreset[]
 export const environmentSwatch: Record<EnvironmentPreset, string> = {
   studio: 'linear-gradient(180deg, #8a909b, #22252c 60%, #111217)',
   soft: 'linear-gradient(180deg, #d9dbe0, #8a8c91 60%, #3a3a3d)',
