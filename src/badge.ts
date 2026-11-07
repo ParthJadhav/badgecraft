@@ -404,7 +404,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         locked: s.locked,
         lockedColor: linearRgb(s.lockedColor),
         shadow: s.shadow,
-        shadowBlur: 0.022,
         padding: s.padding,
         shine: this.shine,
       },

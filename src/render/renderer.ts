@@ -61,7 +61,6 @@ export interface DrawParams {
   locked: boolean
   lockedColor: [number, number, number]
   shadow: number
-  shadowBlur: number
   padding: number
   shine: number
 }
@@ -134,6 +133,7 @@ export class Renderer {
   /** Incremented whenever the context is restored; GPU resources must be re-created. */
   generation = 0
   private floatTargets = false
+  private floatLinear = false
   private anisotropy: EXT_texture_filter_anisotropic | null = null
   private maxAnisotropy = 1
   private renderLimit = 2048
@@ -205,7 +205,7 @@ export class Renderer {
     this.maxAnisotropy = this.anisotropy
       ? Math.min(2, gl.getParameter(this.anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number)
       : 1
-    gl.getExtension('OES_texture_float_linear')
+    this.floatLinear = !!gl.getExtension('OES_texture_float_linear')
     this.badgeProgram = link(gl, badgeVertex, badgeFragment)
     this.shadowProgram = link(gl, shadowVertex, shadowFragment)
     this.envProgram = link(gl, fullscreenVertex, envGenerateFragment)
@@ -544,8 +544,7 @@ export class Renderer {
     const tmp = gl.createTexture()!
     gl.bindTexture(gl.TEXTURE_2D, tmp)
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-    const floatLinear = !!gl.getExtension('OES_texture_float_linear')
-    gl.texImage2D(gl.TEXTURE_2D, 0, floatLinear ? gl.RGBA32F : gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, data)
+    gl.texImage2D(gl.TEXTURE_2D, 0, this.floatLinear ? gl.RGBA32F : gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, data)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
@@ -600,7 +599,7 @@ export class Renderer {
     // Camera framing: the badge square fills the canvas minus padding.
     const fov = (22 * Math.PI) / 180
     const aspect = w / h
-    const extent = 0.5 / (1 - 2 * Math.min(0.4, Math.max(0, p.padding)))
+    const extent = 0.5 / (1 - 2 * p.padding)
     const fit = aspect >= 1 ? extent : extent / aspect
     const dist = fit / Math.tan(fov / 2)
     const proj = perspective(fov, aspect, Math.max(0.05, dist - 2), dist + 2)
@@ -626,7 +625,7 @@ export class Renderer {
       gl.uniform1f(s.u.uOffset, 0.018)
       gl.uniform1f(s.u.uSpread, 1)
       gl.uniform1f(s.u.uOpacity, p.shadow)
-      gl.uniform1f(s.u.uBlur, p.shadowBlur * p.maps.size)
+      gl.uniform1f(s.u.uBlur, 0.022 * p.maps.size)
       gl.bindVertexArray(this.shadowQuad)
       gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0)
       gl.depthMask(true)
