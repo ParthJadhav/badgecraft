@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { resolve, sep, extname } from 'node:path'
 import { parseArgs } from 'node:util'
 import { spawn } from 'node:child_process'
+import { chromePathFromEnv } from './chrome.mjs'
 
 const directory = fileURLToPath(new URL('../dist/studio/', import.meta.url))
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.hdr': 'application/octet-stream', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' }
@@ -46,7 +47,7 @@ export async function startStudio({ port = 5199 } = {}) {
 }
 
 async function openChrome(url) {
-  const command = process.platform === 'darwin' ? 'open' : process.env.BADGECRAFT_CHROME_PATH || process.env.METALLIC_BADGE_CHROME_PATH || (process.platform === 'win32' ? `${process.env.PROGRAMFILES}\\Google\\Chrome\\Application\\chrome.exe` : 'google-chrome')
+  const command = process.platform === 'darwin' ? 'open' : chromePathFromEnv() || (process.platform === 'win32' ? `${process.env.PROGRAMFILES}\\Google\\Chrome\\Application\\chrome.exe` : 'google-chrome')
   const args = process.platform === 'darwin' ? ['-a', 'Google Chrome', url] : [url]
   await new Promise((accept, reject) => {
     const child = spawn(command, args, { detached: true, stdio: 'ignore' })
