@@ -96,7 +96,6 @@ export function resolveMaterial(input: MaterialInput | undefined, slot: Material
     const [lo, hi] = ranges[key]
     out[key] = Number.isFinite(out[key]) ? clamp(out[key], lo, hi) : BASE[key]
   }
-  // The enamel slot shows SVG colours unless the material brings its own colour.
   if (spec.useSvgColor === undefined && slot === 'enamel' && !spec.color) out.useSvgColor = true
   return out
 }

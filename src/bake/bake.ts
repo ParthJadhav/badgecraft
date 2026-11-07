@@ -208,7 +208,6 @@ export function bake(input: BakeInput): BakeOutput {
   // Only the band near the silhouette edge needs sub-pixel accuracy (alpha, rounded edge, shadow).
   const sd = signedDistance(silhouette, size, size, { refineWithin: Math.max(edgePx, rimPx) * 2 + 8 })
 
-  // Outer rim: a band of metal wire just inside the silhouette.
   if (rimPx > 0.5) {
     for (let i = 0; i < n; i++) {
       if (silhouette[i] <= 0) continue
@@ -256,7 +255,6 @@ export function bake(input: BakeInput): BakeOutput {
   // Wires thinner than typical are proportionally lower, so every wire stays round.
   const tubeRef = wMedian > 0 ? (heightScale * size * Math.max(0.05, 1 - floor)) / TUBE_ASPECT : Infinity
 
-  // Compose the height field.
   let h: Float32Array = new Float32Array(n)
   let covered = 0
   for (let i = 0; i < n; i++) {
@@ -333,7 +331,6 @@ export function bake(input: BakeInput): BakeOutput {
     albedo[i * 4 + 3] = Math.round(cavity[i] * 255)
   }
 
-  // Material weights, normalised; the backplate belongs to the base slot.
   const weights = new Uint8Array(n * 4)
   for (let i = 0; i < n; i++) {
     const m = metal[i]

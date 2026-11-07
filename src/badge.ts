@@ -18,7 +18,6 @@ interface Spring {
 }
 
 function stepSpring(s: Spring, dt: number, stiffness: number, damping: number): boolean {
-  // Semi-implicit Euler in small sub-steps for stability.
   const steps = Math.ceil(dt / (1 / 240))
   const h = dt / steps
   for (let i = 0; i < steps; i++) {
@@ -127,8 +126,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     }
   }
 
-  // ------------------------------------------------------------------ public
-
   /** Merge new options. Only what changed is recomputed. */
   update(partial: Partial<BadgeOptions>): void {
     this.setOptions({ ...this.options, ...partial })
@@ -196,8 +193,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     this.canvas.remove()
   }
 
-  // --------------------------------------------------------------- lifecycle
-
   private observe(): void {
     const ro = new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1]
@@ -218,7 +213,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       const io = new IntersectionObserver(
         (entries) => {
           this.visible = entries[entries.length - 1].isIntersecting
-          // Resume idle animations when scrolled back into view.
           if (this.visible) this.invalidate()
         },
         { rootMargin: '200px' },
@@ -368,8 +362,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     this.markReady()
   }
 
-  // ---------------------------------------------------------------- drawing
-
   private invalidate(): void {
     this.dirty = true
     if (!this.destroyed) schedule(this)
@@ -422,7 +414,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     let moving = false
     const before = this.pitch.x + this.yaw.x * 1e3 + this.shine * 1e7
 
-    // Targets from interaction and idle animation.
     if (!this.drag && !this.spinning && !this.coasting) {
       let tp = 0
       let ty = 0
@@ -446,7 +437,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       this.yaw.v *= Math.exp(-dt * 1.6)
       stepSpring(this.pitch, dt, 120, 18)
       if (Math.abs(this.yaw.v) < 120) {
-        // Hand over to the soft spin spring to settle face-forward.
         this.coasting = false
         this.spinning = true
         this.yaw.target = Math.round(this.yaw.x / 360) * 360
@@ -464,7 +454,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       moving = moving || a || b
     }
 
-    // Travelling glint.
     if (s.idle === 'shine' && !reduced && !s.locked && this.shineStart < 0) {
       if (this.time % 5 < dt) this.shineStart = this.time
       moving = true
@@ -489,8 +478,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     }
     return moving && this.visible
   }
-
-  // ------------------------------------------------------------ interaction
 
   private stopMotion(): void {
     const id = this.drag?.id

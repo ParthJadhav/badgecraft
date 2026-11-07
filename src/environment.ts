@@ -113,7 +113,6 @@ export function resolveEnvironment(input: EnvironmentInput | undefined): Resolve
     if (Object.prototype.hasOwnProperty.call(environments, input)) {
       return { kind: 'procedural', spec: resolveProcedural(environments[input as EnvironmentPreset]), key: `preset:${input}` }
     }
-    // Any other string is treated as an image URL.
     return { kind: 'image', spec: { url: input, intensity: 1 }, key: `url:${input}|1` }
   }
   if ('url' in input) {

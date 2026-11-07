@@ -237,8 +237,6 @@ export class Renderer {
     return resource.generation === this.generation && !this.gl.isContextLost()
   }
 
-  // ---------------------------------------------------------------- textures
-
   private texture(
     internal: number,
     format: number,
@@ -314,8 +312,6 @@ export class Renderer {
     gl.deleteTexture(t.albedo)
     gl.deleteTexture(t.weights)
   }
-
-  // ------------------------------------------------------------- environment
 
   /** Pre-filtered environment textures, shared and reference-counted across badges. */
   acquireEnvironment(env: ResolvedEnvironment): Promise<Lease<EnvTextures>> {
@@ -541,8 +537,6 @@ export class Renderer {
     gl.deleteTexture(tmp)
   }
 
-  // ------------------------------------------------------------------ drawing
-
   private ensureSize(w: number, h: number): void {
     const c = this.canvas
     if (c.width >= w && c.height >= h) return
@@ -575,7 +569,6 @@ export class Renderer {
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
 
-    // Camera framing: the badge square fills the canvas minus padding.
     const fov = (22 * Math.PI) / 180
     const aspect = w / h
     const extent = 0.5 / (1 - 2 * p.padding)

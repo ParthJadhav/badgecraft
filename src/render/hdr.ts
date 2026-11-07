@@ -31,7 +31,6 @@ export function decodeHdr(buffer: ArrayBuffer): { width: number; height: number;
     requireBytes(4)
     const rle = width >= 8 && width < 32768 && bytes[pos] === 2 && bytes[pos + 1] === 2 && !(bytes[pos + 2] & 0x80)
     if (!rle) {
-      // Flat (uncompressed) scanlines.
       requireBytes(width * 4)
       rgbe.set(bytes.subarray(pos, pos + width * 4), y * width * 4)
       pos += width * 4

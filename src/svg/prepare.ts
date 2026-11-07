@@ -335,7 +335,6 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
       box = [0, 0, 100, 100]
     }
 
-    // Pass 1: gather element facts with the browser's computed styles.
     const all = [...root.querySelectorAll('*')].filter((el) => !el.closest(NON_RENDERED))
     const hiddenCache = new Map<Element, boolean>()
     const isHidden = (el: Element | null): boolean => {
@@ -375,7 +374,6 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
       return { el, hidden, shape, image, hasFill, hasStroke, fillPaint, frame: !!el.closest('[data-mb-frame]') }
     })
 
-    // Resolve the mode.
     const art = raws.filter((r) => r.shape && !r.hidden && !r.frame)
     const hasStrokes = art.some((r) => r.hasStroke && attrUp(r.el, 'data-stroke-relief') !== 'none')
     const fillColors = new Set(art.filter((r) => r.hasFill && !r.image).map((r) => r.fillPaint))
