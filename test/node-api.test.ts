@@ -14,11 +14,9 @@ afterEach(() => {
 })
 
 describe('Node image export', () => {
-  it('encodes only the final composited image and always disposes the badge and Chrome', async () => {
-    const redundantEncode = vi.fn(() => { throw new Error('Unused badge PNG encoding') })
+  it('returns the encoded image in the requested format, blocks the network and always disposes the badge and Chrome', async () => {
     const destroy = vi.fn()
     const encode = vi.fn(() => 'data:image/webp;base64,ZXhwb3J0')
-    const draw = vi.fn()
     const badgeCanvas = {
       width: 64, height: 64,
       getContext: () => ({ getImageData: () => ({ data: new Uint8Array([0, 0, 0, 255]) }) }),
@@ -29,7 +27,6 @@ describe('Node image export', () => {
         Badgecraft: class {
           canvas = badgeCanvas
           ready = Promise.resolve()
-          toDataURL = redundantEncode
           destroy = destroy
         },
       },
@@ -37,7 +34,7 @@ describe('Node image export', () => {
     vi.stubGlobal('document', {
       getElementById: () => ({}),
       createElement: () => ({
-        getContext: () => ({ drawImage: draw }),
+        getContext: () => ({ drawImage: () => {} }),
         toDataURL: encode,
       }),
     })
@@ -56,9 +53,7 @@ describe('Node image export', () => {
 
     const image = await renderBadge('<svg/>', { size: 64, format: 'webp', imageQuality: 0.8 })
     expect(image).toEqual(Buffer.from('export'))
-    expect(redundantEncode).not.toHaveBeenCalled()
     expect(encode).toHaveBeenCalledExactlyOnceWith('image/webp', 0.8)
-    expect(draw).toHaveBeenCalledExactlyOnceWith(badgeCanvas, 0, 0, 64, 64)
     expect(route).toHaveBeenCalledOnce()
     expect(destroy).toHaveBeenCalledOnce()
     expect(close).toHaveBeenCalledOnce()

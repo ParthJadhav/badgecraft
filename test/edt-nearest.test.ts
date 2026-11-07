@@ -42,5 +42,7 @@ describe('nearest distance transform', () => {
       expect(grid).toEqual(expectedDistance)
       expect(nearest).toEqual(expectedNearest)
     },
+    // The brute-force reference is O(pixels × seeds) and exceeds the 5 s default on a loaded machine.
+    60_000,
   )
 })
