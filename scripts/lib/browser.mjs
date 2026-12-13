@@ -1,5 +1,5 @@
 // Shared setup for the browser scripts: the playground dev server and Google Chrome.
-import { chromium } from 'playwright'
+import { chromium, errors } from 'playwright'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 
@@ -13,6 +13,22 @@ export const chromeFlags = {
 }
 
 export const launchChrome = (args = []) => chromium.launch({ channel: 'chrome', args })
+
+/** Wait for actual canvas pixels. A slow worker or spring can span many CI frames. */
+export async function waitForCanvasPixels(page, selector, reference, expectation) {
+  try {
+    await page.waitForFunction(({ selector, reference, expectation }) => {
+      const canvas = document.querySelector(selector)
+      if (!canvas?.width || !canvas.height) return false
+      const matches = canvas.toDataURL() === reference
+      return expectation === 'match' ? matches : !matches
+    }, { selector, reference, expectation }, { polling: 100, timeout: 10_000 })
+    return true
+  } catch (error) {
+    if (error instanceof errors.TimeoutError) return false
+    throw error
+  }
+}
 
 /**
  * Serve the playground from source on a free local port, so checks never

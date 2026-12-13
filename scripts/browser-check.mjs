@@ -1,6 +1,6 @@
 // End-to-end checks in a real browser (headless Google Chrome via Playwright).
 // Serves the playground with Vite and asserts on rendered pixels and behaviour.
-import { chromeFlags, launchChrome, servePlayground } from './lib/browser.mjs'
+import { chromeFlags, launchChrome, servePlayground, waitForCanvasPixels } from './lib/browser.mjs'
 
 const { server, url: base } = await servePlayground()
 const browser = await launchChrome(chromeFlags.gpuOrSoftware)
@@ -74,16 +74,13 @@ try {
     check('locked badge is neutral grey', Math.abs(locked.r - locked.b) < 12 && locked.r < 110, `rgb ${locked.r.toFixed(0)},${locked.g.toFixed(0)},${locked.b.toFixed(0)}`)
 
     // Tilt: hovering changes the pixels, leaving restores them.
-    const before = (await canvasStats(page))[0].sig
-    const box = await page.locator('canvas').first().boundingBox()
+    const first = page.locator('canvas').first()
+    const before = await first.evaluate((canvas) => canvas.toDataURL())
+    const box = await first.boundingBox()
     await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.2)
-    await page.waitForTimeout(400)
-    const tilted = (await canvasStats(page))[0].sig
-    check('tilt on hover changes the render', tilted !== before)
+    check('tilt on hover changes the render', await waitForCanvasPixels(page, 'canvas', before, 'change'))
     await page.mouse.move(5, 5)
-    await page.waitForTimeout(1500)
-    const back = (await canvasStats(page))[0].sig
-    check('tilt springs back when the pointer leaves', back === before)
+    check('tilt springs back when the pointer leaves', await waitForCanvasPixels(page, 'canvas', before, 'match'))
     await page.close()
   }
 
