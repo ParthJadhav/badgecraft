@@ -80,6 +80,7 @@
     "dist",
     "cli",
     "docs/*.jpg",
+    "docs/badge-showcase.png",
     "docs/cli.md",
     "docs/performance.md",
     "docs/render-quality.md",
@@ -90,7 +91,8 @@
     "docs/api.md",
     "docs/development.md",
     "docs/examples.tsx",
-    "docs/releasing.md"
+    "docs/releasing.md",
+    "docs/usage.md"
   ],
   "scripts": {
     "build:worker": "node scripts/build-worker.mjs",

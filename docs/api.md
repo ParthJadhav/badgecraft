@@ -1,6 +1,6 @@
 # API and lifecycle contracts
 
-The [README](../README.md#options) lists options, presets and integration examples.
+The [usage guide](usage.md#options) lists options, presets and integration examples.
 The [checked TypeScript examples](examples.tsx) exercise every runtime entry point.
 
 ## Entry points
