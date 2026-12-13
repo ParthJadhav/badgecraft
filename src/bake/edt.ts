@@ -27,12 +27,22 @@ function edt1d(
   arg?: Int32Array,
 ): void {
   const { f, z, v } = s
-  v[0] = 0
+  // Only finite sites can win. Sparse outlines leave many whole columns
+  // empty, and each non-site would otherwise add a parabola just to pop it.
+  let first = 0
+  while (first < length && grid[offset + first * stride] >= INF) first++
+  if (first === length) {
+    if (arg) for (let q = 0; q < length; q++) arg[offset + q * stride] = q
+    return
+  }
+  v[0] = first
   z[0] = -INF
   z[1] = INF
-  f[0] = grid[offset]
-  for (let q = 1, k = 0; q < length; q++) {
-    f[q] = grid[offset + q * stride]
+  f[first] = grid[offset + first * stride]
+  for (let q = first + 1, k = 0; q < length; q++) {
+    const value = grid[offset + q * stride]
+    if (value >= INF) continue
+    f[q] = value
     const q2 = q * q
     let sq: number
     do {

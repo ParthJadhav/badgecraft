@@ -6,7 +6,7 @@ Works with **React**, **Vue**, as a **Web Component** (Svelte, Angular, Solid, A
 
 **[Open the web Studio](https://parthjadhav.github.io/badgecraft/studio.html)** · Upload an SVG, tweak its materials and lighting, then download a PNG or copy code for your site.
 
-![Gallery](https://cdn.jsdelivr.net/npm/badgecraft@0.3.1/docs/gallery.jpg)
+![Gallery](https://cdn.jsdelivr.net/npm/badgecraft@0.3.2/docs/gallery.jpg)
 
 ```tsx
 import { Badgecraft } from 'badgecraft/react'
@@ -73,7 +73,7 @@ Paste this into an HTML page served by your site. Replace `src` with your SVG UR
 the custom element handles rendering and interaction.
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/badgecraft@0.3.1/dist/element.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/badgecraft@0.3.2/dist/element.js"></script>
 <badge-craft
   src="/awards/star.svg"
   metal="gold"
@@ -358,7 +358,7 @@ The site's examples use the Apple, Atlassian, Google, and Meta logo marks in
 `playground/fixtures/`, which the render-quality baselines depend on; neither is
 part of the published site.
 
-![Studio](https://cdn.jsdelivr.net/npm/badgecraft@0.3.1/docs/studio.jpg)
+![Studio](https://cdn.jsdelivr.net/npm/badgecraft@0.3.2/docs/studio.jpg)
 
 ```sh
 pnpm install

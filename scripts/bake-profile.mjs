@@ -30,13 +30,13 @@ const hash = out => createHash('sha256')
   .update(JSON.stringify([out.size, out.heightScale, out.coverage])).digest('hex')
 function instrumentBake(contents) {
   const markers = [
-    ['  const union =', 'channels'], ['  // Only the band', 'silhouette'],
-    ['  // Outer rim:', 'silhouetteDistance'], ['  const up =', 'rim'],
-    ['  // Smooth the pool', 'raisedDistance'], ['  // The estimated medial', 'enamelDistanceAndBlur'],
-    ['  // Typical wire', 'wireWidthsAndBlur'], ['  // Compose the height', 'median'],
-    ['  const scale = size / 512', 'heights'], ['  // Cavity:', 'smoothHeight'],
-    ['  const surface =', 'cavityBlurs'], ['  // Albedo:', 'surfaceAndCavity'],
-    ['  // Material weights,', 'albedoDilation'], ['  return { size, surface,', 'weights'],
+    ['  const union =', 'channels'], ['  const sd = signedDistance(', 'silhouette'],
+    ['  if (rimPx > 0.5)', 'silhouetteDistance'], ['  const up =', 'rim'],
+    ['  const dIn =', 'raisedDistance'], ['  const wLocal =', 'enamelDistanceAndBlur'],
+    ['  const ridge:', 'wireWidthsAndBlur'], ['  let h: Float32Array', 'median'],
+    ['  const scale = size / 512', 'heights'], ['  const near = fastBlur(', 'smoothHeight'],
+    ['  const surface =', 'cavityBlurs'], ['  const albedo = new Uint8Array(', 'surfaceAndCavity'],
+    ['  const weights = new Uint8Array(', 'albedoDilation'], ['  return { size, surface,', 'weights'],
   ]
   const entry = 'export function bake(input: BakeInput): BakeOutput {'
   if (!contents.includes(entry)) throw new Error('Bake phase instrumentation entry changed')

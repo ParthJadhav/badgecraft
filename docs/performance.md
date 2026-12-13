@@ -1,5 +1,28 @@
 # Profiling and performance comparisons
 
+## 2026-12-13 — Skip empty distance-transform sites
+
+The distance transform now skips pixels with no candidate edge or color and
+leaves empty lines untouched. The first finite site starts the search. Traversal
+order and ties between equally distant sites are unchanged.
+
+Six alternating pairs after two warmups on Node 24.22.2 and an Apple M5 Pro
+measured 3.5–25.0% lower paired median CPU bake times across the twelve
+512px and 1024px cases. Of the 72 individual pairs at those sizes, 60 were
+faster. At 256px the paired medians ranged from 5.4% faster to 0.8% slower.
+These are synthetic ring, embossed and sparse fixtures with round and chamfer
+profiles. All 18 outputs matched byte for byte, as did 108 Chrome RGBA captures.
+
+In Chrome 159.0.8154.58 on ANGLE Metal, the paired median time to first draw
+fell 3.5% for one badge, 12.4% for 57 small badges and 6.6% for nine large
+badges. It rose 1.5% for nine small badges. Individual runs varied widely.
+
+The baseline was commit `93e2d2a`. Local raw samples and source hashes are in
+`artifacts/release-032/cpu/report.json` and `artifacts/release-032/chrome/report.json`.
+The reference and comparison images are in the sibling `reference` and
+`comparison` directories. The CPU result does not establish a general improvement
+in browser startup or frame rate.
+
 ## 2026-10-04: second measured improvement pass
 
 This pass compares against the completed first pass, captured before further

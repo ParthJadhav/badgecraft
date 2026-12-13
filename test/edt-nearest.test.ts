@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { edt2dNearest, INF } from '../src/bake/edt'
 
 describe('nearest distance transform', () => {
+  it('keeps empty lines unseeded and handles a lone trailing site', () => {
+    const grid = new Float32Array(6).fill(INF)
+    expect(edt2dNearest(grid, 3, 2)).toEqual(Int32Array.of(0, 1, 2, 3, 4, 5))
+    expect(grid).toEqual(new Float32Array(6).fill(INF))
+    grid[5] = 0.25
+    expect(edt2dNearest(grid, 3, 2)).toEqual(new Int32Array(6).fill(5))
+    expect(grid).toEqual(Float32Array.of(5.25, 2.25, 1.25, 4.25, 1.25, 0.25))
+  })
+
   it.each([[1, 31], [37, 1], [37, 23], [128, 129], [161, 128], [512, 513]])(
     'preserves exact distances and column-first tie ordering for %s × %s images', (width, height) => {
       const input = new Float32Array(width * height).fill(INF)
