@@ -33,20 +33,6 @@ export const GithubIcon = (props: IconProps) => (
   </svg>
 )
 
-/** Wordmark glyph: a small hexagon medal. */
 export function Logo() {
-  return (
-    <svg className="logo-glyph" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id="logo-metal" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#fff6d8" />
-          <stop offset=".45" stopColor="#e7c46e" />
-          <stop offset="1" stopColor="#8a6a2a" />
-        </linearGradient>
-      </defs>
-      <path d="M12 1.5 21 6.75v10.5L12 22.5 3 17.25V6.75Z" fill="url(#logo-metal)" />
-      <path d="M12 5.2 17.8 8.6v6.8L12 18.8l-5.8-3.4V8.6Z" fill="#17181c" />
-      <path d="m12 8 1.2 2.6 2.8.3-2.1 1.9.6 2.8L12 14.2l-2.5 1.4.6-2.8L8 10.9l2.8-.3Z" fill="#f3d58a" />
-    </svg>
-  )
+  return <img className="logo-glyph" width={22} height={22} alt="" src={`${import.meta.env.BASE_URL}enamel.png`} />
 }
