@@ -42,7 +42,7 @@ const files = new Set(pack[0].files.map(({ path: name }) => name))
 const packagedDocs = [
   'AGENTS.md', 'docs/api.md', 'docs/development.md', 'docs/examples.tsx',
   'docs/cli.md', 'docs/performance.md', 'docs/render-quality.md', 'docs/releasing.md',
-  'docs/usage.md', 'docs/badge-showcase.png', 'playground/public/enamel.png',
+  'docs/usage.md', 'docs/badge-showcase.png', 'dist/studio/enamel.png',
 ]
 for (const name of packagedDocs) {
   assert.ok(files.has(name), `Documentation is missing from npm pack: ${name}`)

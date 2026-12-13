@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="playground/public/enamel.png" width="96" height="96" alt="">
+  <img src="https://www.parthjadhav.com/products/badgecraft/assets/enamel.png" width="96" height="96" alt="">
 </p>
 
 <h1 align="center">Badgecraft</h1>

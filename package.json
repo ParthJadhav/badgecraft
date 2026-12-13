@@ -81,7 +81,6 @@
     "cli",
     "docs/*.jpg",
     "docs/badge-showcase.png",
-    "playground/public/enamel.png",
     "docs/cli.md",
     "docs/performance.md",
     "docs/render-quality.md",
