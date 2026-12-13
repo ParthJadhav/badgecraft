@@ -164,6 +164,14 @@ try {
     try { const promise = loadSvgSource('data:image/svg+xml,%broken'); return await settle(promise) === 'rejected' }
     catch { return false }
   })
+  await check('percent-encoded base64 SVG data URLs preserve Unicode', async () => {
+    const { loadSvgSource } = await import(srcBase + 'svg/load.ts')
+    const svg = '<svg><title>奖</title></svg>'
+    const body = btoa(String.fromCharCode(...new TextEncoder().encode(svg)))
+    const encoded = '%' + body.charCodeAt(0).toString(16) + body.slice(1)
+    return await loadSvgSource('data:image/svg+xml;base64,' + encoded) === svg &&
+      await loadSvgSource('data:image/svg+xml;BASE64,' + body) === svg
+  })
   await check('detached unsized hosts initialize when attached', async () => {
     const host = document.createElement('div')
     const b = new Badge(host, {svg:art}); document.body.append(host)
@@ -191,6 +199,38 @@ try {
     const el = document.createElement('badge-craft'); el.setAttribute('src',art); document.body.append(el); await el.ready
     el.removeAttribute('src'); await wait(20); return !el.shadowRoot.querySelector('canvas')
   })
+  await check('same-turn reconnect applies detached edits without replacing the canvas', async () => {
+    await import(srcBase + 'element/index.ts')
+    const el = document.createElement('badge-craft')
+    el.setAttribute('src', art)
+    document.body.append(el)
+    await el.ready
+    const canvas = el.shadowRoot.querySelector('canvas')
+    el.remove()
+    el.setAttribute('alt', 'Moved')
+    el.options = { interaction: 'drag' }
+    document.body.append(el)
+    return el.shadowRoot.querySelector('canvas') === canvas && canvas.style.cursor === 'grab' && el.getAttribute('aria-label') === 'Moved'
+  })
+  await check('custom element follows template edits and replacement', async () => {
+    await import(srcBase + 'element/index.ts')
+    const el = document.createElement('badge-craft')
+    const template = document.createElement('template')
+    template.innerHTML = art
+    el.append(template)
+    document.body.append(el)
+    await el.ready
+    const before = el.toDataURL()
+    template.content.querySelector('rect').setAttribute('fill', 'red')
+    for (let i = 0; i < 50 && el.toDataURL() === before; i++) await wait(20)
+    if (el.toDataURL() === before) return false
+    const replacement = template.cloneNode(true)
+    template.replaceWith(replacement)
+    await wait(0)
+    replacement.innerHTML = ''
+    await wait(0)
+    return !el.shadowRoot.querySelector('canvas')
+  }, true)
   await check('custom element disconnect rejects pending initial readiness', async () => {
     await import(srcBase + 'element/index.ts')
     const el = document.createElement('badge-craft')

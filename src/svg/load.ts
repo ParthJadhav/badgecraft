@@ -8,12 +8,14 @@ export async function loadSvgSource(input: string | SVGElement): Promise<string>
   const s = input.trim()
   if (!s) throw new Error('badgecraft: SVG source is empty')
   if (s.startsWith('<')) return s
-  if (s.startsWith('data:')) {
+  if (/^data:/i.test(s)) {
     const comma = s.indexOf(',')
     if (comma < 0) throw new Error('badgecraft: invalid SVG data URL')
     const meta = s.slice(0, comma)
-    const body = s.slice(comma + 1)
-    return meta.includes(';base64') ? decodeURIComponent(escape(atob(body))) : decodeURIComponent(body)
+    const body = decodeURIComponent(s.slice(comma + 1))
+    if (!/;base64\s*$/i.test(meta)) return body
+    const bytes = Uint8Array.from(atob(body), (char) => char.charCodeAt(0))
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   }
   const url = new URL(s, document.baseURI).href
   return fetched.get(url, async () => {

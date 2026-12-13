@@ -96,8 +96,9 @@ obey the site's origin/CORS policy. SVGs are static images: scripts, event
 handlers, embedded HTML, animations and external SVG references are stripped.
 Use self-contained images and paths for consistent fonts and asset rendering.
 After changing an SVG element in place, pass serialized markup or a new element
-as the updated source;
-custom elements observe inline artwork changes themselves.
+as the updated source. Custom elements observe inline artwork changes, including SVG
+edits inside a child template. Moving the element within the same JavaScript turn
+retains its canvas and reapplies the current attributes and options.
 
 WebGL2 supplies the 3D effect. Without it, the browser component draws the original
 flat artwork. Worker restrictions (including a CSP that blocks blob workers)

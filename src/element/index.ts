@@ -103,7 +103,10 @@ function createElementClass(): CustomElementConstructor {
       this.container.setAttribute('part', 'badge')
       root.append(style, this.container)
       // Inline <svg> children are the artwork; re-bake when they change.
-      this.mutations = new MutationObserver(() => this.sync())
+      this.mutations = new MutationObserver((records) => {
+        // Host attributes already arrive via attributeChangedCallback.
+        if (records.some((r) => r.target !== this || r.type !== 'attributes')) this.sync()
+      })
       this.ready.catch(() => {})
     }
 
@@ -125,11 +128,8 @@ function createElementClass(): CustomElementConstructor {
         this.extra = { ...value }
       }
       if (!this.hasAttribute('role')) this.setAttribute('role', 'img')
-      this.mutations.observe(this, { childList: true, subtree: true, characterData: true, attributes: true })
-      if (!this.badge) {
-        const options = this.collect()
-        if (options) this.createBadge(options)
-      }
+      // A same-turn move can keep the badge alive but change its inputs while detached.
+      this.sync()
     }
 
     disconnectedCallback(): void {
@@ -165,7 +165,13 @@ function createElementClass(): CustomElementConstructor {
 
     private sync(): void {
       if (!this.isConnected) return
-      const options = this.collect()
+      this.mutations.disconnect()
+      const observe = { childList: true, subtree: true, characterData: true, attributes: true }
+      this.mutations.observe(this, observe)
+      // Template contents live in a separate document fragment outside the light DOM.
+      const template = this.querySelector('template')
+      if (template) this.mutations.observe(template.content, observe)
+      const options = this.collect(template)
       if (!options) {
         this.badge?.destroy()
         this.badge = null
@@ -184,7 +190,7 @@ function createElementClass(): CustomElementConstructor {
       badge.ready.then(this.readyResolve, this.readyReject)
     }
 
-    private collect(): BadgeOptions | null {
+    private collect(template: HTMLTemplateElement | null): BadgeOptions | null {
       const label = this.getAttribute('alt')
       const current = this.getAttribute('aria-label')
       if (current === null || current === this.generatedLabel) {
@@ -204,11 +210,10 @@ function createElementClass(): CustomElementConstructor {
       }
       Object.assign(out, this.extra)
       if (out.svg === undefined) {
-        const inline = this.querySelector('svg')
-        const template = this.querySelector('template')
+        const inline = this.querySelector('svg') ?? template?.content.querySelector('svg')
         // XML serialisation: outerHTML would emit HTML entities (e.g. &nbsp;) that XML can't parse.
         if (inline) out.svg = new XMLSerializer().serializeToString(inline)
-        else if (template) out.svg = template.innerHTML.trim()
+        else if (template) out.svg = template.innerHTML.trim() || undefined
       }
       if (out.svg === undefined) return null
       out.onReady = () => {

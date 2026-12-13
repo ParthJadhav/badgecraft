@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- Skip empty sites when calculating distances to badge edges and artwork colors. All 18 measured bake outputs and 108 Chrome captures match the previous source byte for byte. See [performance measurements](docs/performance.md).
+- Keep a moved `<badge-craft>` canvas while applying edits made during a same-turn disconnect. Follow SVG edits inside templates and clear stale artwork when a template is emptied.
+- Decode percent-escaped Base64 SVG data URLs and accept mixed-case encoding labels.
+- Restore phase timings in `perf:bake --phases` and share framework bindings, GPU resource caches and CLI export limits.
+
 ## 0.3.1
 
 - Add hashed, read-only source snapshots with `perf:baseline create` and `verify`. Guard A/B runs against source or fixture drift and report overwrites, expand pure-bake comparisons to three artwork fixtures, and split GPU relief diagnostics into back, front and wall passes.
