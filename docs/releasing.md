@@ -1,9 +1,7 @@
 # Releasing badgecraft
 
-Source repository: https://github.com/ParthJadhav/badgecraft (private).
-The npm package is public so anyone can install it. Its tarball necessarily
-contains the distributed renderer, CLI, types, README, license, and source maps;
-the private repository does not make the published JavaScript confidential.
+The [source repository](https://github.com/ParthJadhav/badgecraft) and npm package are public.
+The package includes the renderer, CLI, types, README, license and source maps.
 
 ## Verify a release artifact
 
@@ -85,12 +83,13 @@ local artifacts. Never add `.npmrc` credentials to the package or repository.
 
 ## Hosted web Studio
 
-GitHub Pages is configured to use Actions. The private source stays private;
-only `dist/studio` is deployed to https://parthjadhav.github.io/badgecraft/.
-`.github/workflows/pages.yml` deploys each published release, or can be run
-manually with `gh workflow run pages.yml --ref v<version>`. Release npm and the
-website together so version-pinned CDN snippets resolve to the matching package.
+The [product page](https://www.parthjadhav.com/products/badgecraft) and
+[Studio](https://www.parthjadhav.com/products/badgecraft/studio) ship from the portfolio.
+Keep the pinned library version and CDN examples in that checkout in sync with npm.
 
-The build uses relative asset URLs and can also be uploaded to any static host
-under a subdirectory. No server-side code, account, or API key is required.
-`studio.html` is the editor; `index.html` is the gallery with integration demos.
+The GitHub Pages workflow checks both destinations before publishing redirects for
+old links. It preserves the previous editor at
+[studio-legacy.html](https://parthjadhav.github.io/badgecraft/studio-legacy.html)
+so users can still open drafts stored on the original origin. Browser storage
+does not move between origins. Run the workflow from main for manual deployments.
+The CLI and npm package continue to include the standalone editor.

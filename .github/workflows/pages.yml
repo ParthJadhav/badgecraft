@@ -1,7 +1,10 @@
-name: Publish web Studio
+name: Publish portfolio redirects
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pages.yml'
+      - 'scripts/prepare-pages.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,9 +23,11 @@ jobs:
       - uses: pnpm/action-setup@d9184bf108216479bc5a137cc391f4d7b14c870b # v6.1.0
       - run: pnpm install --frozen-lockfile
       - run: npm run build
+      - run: node scripts/prepare-pages.mjs --verify-live
+      - run: node scripts/pages-check.mjs
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: dist/studio
+          path: artifacts/pages
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -34,6 +39,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy Studio
+      - name: Deploy redirects
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

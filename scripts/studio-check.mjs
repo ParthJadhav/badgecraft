@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { transform, build } from 'esbuild'
 import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
 import { startStudio } from '../cli/studio.mjs'
-import { launchChrome, servePlayground } from './lib/browser.mjs'
+import { launchChrome, servePlayground, waitForCanvasPixels } from './lib/browser.mjs'
 
 const built = process.argv.includes('--built')
 const app = built ? await startStudio({ port: 0 }) : await servePlayground()
@@ -65,11 +65,9 @@ try {
   check('code dialog closes with Escape', await page.locator('dialog').evaluate((dialog) => !dialog.open))
 
   // Frame options sit under the frame picker and reach the preview and the code.
-  const previewSignature = () => page.locator('#hero canvas').evaluate((canvas) => canvas.toDataURL())
-  const before = await previewSignature()
+  const before = await page.locator('#hero canvas').evaluate((canvas) => canvas.toDataURL())
   await page.locator('[name=framePadding]').fill('0.4')
-  await page.waitForTimeout(600)
-  check('artwork inset changes the preview', await previewSignature() !== before)
+  check('artwork inset changes the preview', await waitForCanvasPixels(page, '#hero canvas', before, 'change'))
   await page.getByRole('button', { name: 'Get code' }).click()
   await page.getByRole('tab', { name: 'React', exact: true }).click()
   check('artwork inset is written into the frame options', /"frame": \{\s+"shape": "circle",\s+"padding": 0.4\s+\}/.test(await page.locator('#code').textContent()))
