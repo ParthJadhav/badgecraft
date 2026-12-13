@@ -4,7 +4,7 @@ Turn **static SVG artwork** into a physically based, interactive **3D badge** in
 
 Works with **React**, **Vue**, as a **Web Component** (Svelte, Angular, Solid, Astro, plain HTML), or from vanilla JS.
 
-**[Open the web Studio](https://parthjadhav.github.io/badgecraft/studio.html)** · Upload an SVG, tweak its materials and lighting, then download a PNG or copy code for your site.
+**[Open the web Studio](https://www.parthjadhav.com/products/badgecraft/studio)** · Upload an SVG, tweak its materials and lighting, then download a PNG or copy code for your site.
 
 ![Gallery](https://cdn.jsdelivr.net/npm/badgecraft@0.3.2/docs/gallery.jpg)
 
@@ -31,7 +31,8 @@ The npm package declares Node.js 22+ for tooling and the CLI; browser rendering 
 
 ## Web Studio
 
-Use the [hosted Studio](https://parthjadhav.github.io/badgecraft/studio.html), or start the same app locally:
+Use the [hosted Studio](https://www.parthjadhav.com/products/badgecraft/studio), or start the bundled editor locally.
+If you worked on the old site, [open your previous draft](https://parthjadhav.github.io/badgecraft/studio-legacy.html) in the same browser.
 
 ```sh
 npx badgecraft studio

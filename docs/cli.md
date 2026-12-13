@@ -16,7 +16,7 @@ Chrome; you can also open the URL yourself in a WebGL2-capable browser. Node.js
 The app is bundled in the package and works offline after installation. SVGs
 are read by the browser; the local server never receives them or serves your
 working directory. Valid drafts are saved in that browser's local storage.
-The hosted version is at https://parthjadhav.github.io/badgecraft/studio.html.
+The hosted version is at https://www.parthjadhav.com/products/badgecraft/studio.
 
 The server listens on `127.0.0.1`, port 5199. If the default is occupied, it picks
 an available port and prints the URL. An explicitly requested occupied port
