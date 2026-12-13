@@ -34,5 +34,5 @@ export const GithubIcon = (props: IconProps) => (
 )
 
 export function Logo() {
-  return <img className="logo-glyph" width={22} height={22} alt="" src={`${import.meta.env.BASE_URL}enamel.png`} />
+  return <img className="logo-glyph" width={22} height={22} alt="" src="./enamel.png" />
 }
