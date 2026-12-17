@@ -56,6 +56,17 @@ options to defaults. Both methods return immediately. Material and pose changes
 can reuse baked maps; artwork, frame and sculpting changes require a bake.
 Changing an environment may also load and filter a new environment.
 
+After `await badge.ready`, call `badge.renderFrame({ pitch: 0, yaw: 45, roll: 0 }, signal)`
+on a Badgecraft instance to draw a pose synchronously. Angles are absolute degrees
+with the same defaults and limits as `pose`. Spin, pointer motion and glint do
+not affect the sample. Locked artwork stays face-on. The call leaves animation
+and options intact. Copy the returned canvas immediately with `drawImage`,
+since subsequent frames reuse it. No image encoding is involved.
+
+The optional AbortSignal is checked before drawing. An unready, destroyed,
+zero-size, fallback or context-lost badge throws `InvalidStateError`. Use a
+dedicated badge with fixed artwork and lighting for multi-frame exports.
+
 `toDataURL(type?, quality?)` and `toBlob(type?, quality?)` snapshot the current
 canvas. Wait for initial `ready` before exporting. An update that requires
 asynchronous work can leave the previous image visible until the work finishes;
