@@ -1,6 +1,6 @@
 import type { Lease } from './cache'
 import { linearRgb } from './color'
-import { DEFAULT_SIZE, resolveOptions, type Resolved } from './options'
+import { DEFAULT_SIZE, resolveOptions, resolvePose, type Resolved, type RenderSettings } from './options'
 import { reliefMaps } from './pipeline'
 import { Renderer, type BadgeTextures, type EnvTextures } from './render/renderer'
 import { schedule, unschedule, type FrameTask } from './scheduler'
@@ -173,6 +173,18 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.destroyed || this.resolved.render.locked || prefersReducedMotion()) return
     this.shineStart = this.time
     this.invalidate()
+  }
+
+  /** Synchronously draw one absolute pose into the reusable badge canvas. */
+  renderFrame(pose: NonNullable<BadgeOptions['pose']>, signal?: AbortSignal): HTMLCanvasElement {
+    signal?.throwIfAborted()
+    if (this.destroyed) throw new DOMException('badgecraft: destroyed', 'InvalidStateError')
+    if (!this.isReady || !this.renderer || this.renderer.contextLost || !this.maps || !this.env ||
+        !this.canvas.width || !this.canvas.height) {
+      throw new DOMException('badgecraft: a ready WebGL badge is required', 'InvalidStateError')
+    }
+    this.renderNow(resolvePose(pose))
+    return this.canvas
   }
 
   toDataURL(type = 'image/png', quality?: number): string {
@@ -375,7 +387,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (!this.destroyed) schedule(this)
   }
 
-  private renderNow(): void {
+  private renderNow(frame?: RenderSettings['pose']): void {
     const r = this.renderer
     if (!r) {
       this.paintFallback()
@@ -384,6 +396,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (!this.maps || !this.env || this.destroyed || r.contextLost) return
     if (this.canvas.width <= 0) return
     const s = this.resolved.render
+    const pose = frame ?? s.pose
     const rad = Math.PI / 180
     r.draw(
       {
@@ -392,9 +405,9 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         maps: this.maps.value,
         env: this.env.value,
         materials: s.materials,
-        pitch: (this.pitch.x + (s.locked ? 0 : s.pose.pitch)) * rad,
-        yaw: (this.yaw.x + (s.locked ? 0 : s.pose.yaw)) * rad,
-        roll: (s.locked ? 0 : s.pose.roll) * rad,
+        pitch: ((frame ? 0 : this.pitch.x) + (s.locked ? 0 : pose.pitch)) * rad,
+        yaw: ((frame ? 0 : this.yaw.x) + (s.locked ? 0 : pose.yaw)) * rad,
+        roll: (s.locked ? 0 : pose.roll) * rad,
         thickness: s.thickness,
         edge: s.edge,
         ao: s.ao,
@@ -405,10 +418,11 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         lockedColor: linearRgb(s.lockedColor),
         shadow: s.shadow,
         padding: s.padding,
-        shine: this.shine,
+        shine: frame ? 0 : this.shine,
       },
       this.ctx,
     )
+    if (frame) return
     this.dirty = false
     this.markReady()
   }

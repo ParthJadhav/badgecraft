@@ -216,9 +216,27 @@ try {
           spinner.spin()
         },
       })
+      const throwsNamed = (fn, name) => {
+        try { fn() } catch (error) { return error.name === name }
+        return false
+      }
+      const sample = () => spinner.renderFrame({ pitch: 0, yaw: 25 })
+      out.unready = throwsNamed(sample, 'InvalidStateError')
       await spinner.ready
       await wait(300)
       out.spinFromReady = sigOf(a.querySelector('canvas')) !== first
+
+      const start = sigOf(sample())
+      spinner.glint()
+      const frames = new Set()
+      for (let i = 0; i < 60; i++) {
+        frames.add(sigOf(spinner.renderFrame({ yaw: i * 6 - 180 })))
+      }
+      await wait(80)
+      out.repeatable = start === sigOf(sample()) && frames.size > 30 && sample() === spinner.canvas
+      out.aborted = throwsNamed(() => spinner.renderFrame({}, AbortSignal.abort()), 'AbortError')
+      spinner.destroy()
+      out.destroyed = throwsNamed(sample, 'InvalidStateError')
 
       // A host created while hidden keeps its stylesheet size.
       const style = document.createElement('style')
@@ -255,6 +273,8 @@ try {
       return out
     })
     check('spin() from onReady animates', results.spinFromReady)
+    check('renderFrame is independent of spin and glint across 60 samples', results.repeatable)
+    check('renderFrame rejects unready, aborted and destroyed calls', results.unready && results.aborted && results.destroyed)
     check('host created while hidden keeps its CSS size', results.hiddenHostWidth === 180, `${results.hiddenHostWidth}px`)
     check('image environment intensity change applies', results.envIntensity)
     check('ready rejects for invalid artwork', results.readyRejects)
