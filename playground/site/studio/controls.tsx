@@ -1,4 +1,4 @@
-import { useId, type CSSProperties, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ResetIcon } from '../shared/icons'
 import type { RangeField } from './model'
 
@@ -79,6 +79,64 @@ interface RangeProps {
   resetLabel?: string
 }
 
+function RangeValue({ field, value, label, onChange, overridden, disabled, valueLabel }: RangeProps) {
+  const cancelled = useRef(false)
+  const [draft, setDraft] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const editing = draft !== null
+  useLayoutEffect(() => {
+    if (editing) input.current?.select()
+  }, [editing])
+  const scale = field.displayScale ?? 1
+  const formatted = valueLabel ?? field.format?.(value) ?? String(value)
+  const numeric = String(Number((value * scale).toFixed(2)))
+  const unit = field.format?.(field.max).match(/[%°×]$/)?.[0] ?? ''
+  const name = field.slot ? `${field.slot} ${label}` : label
+  const limit = (n: number) => Number((n * scale).toFixed(2))
+
+  function commit() {
+    setDraft(null)
+    if (cancelled.current || draft === null || draft === numeric) return
+    const text = draft.trim().replace(',', '.')
+    const number = unit && text.endsWith(unit) ? text.slice(0, -1).trim() : text
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(number)) return
+    const steps = Math.round((Number(number) / scale - field.min) / field.step)
+    const snapped = Number((field.min + steps * field.step).toFixed(6))
+    const next = Math.max(field.min, Math.min(field.max, snapped))
+    if (next !== value) onChange(next)
+  }
+
+  return (
+    <input
+      ref={input}
+      className={overridden ? 'range-value is-custom' : 'range-value'}
+      type="text"
+      inputMode="decimal"
+      disabled={disabled}
+      aria-label={`${name} value${unit ? ` (${unit})` : ''}`}
+      title={`Type a value from ${limit(field.min)} to ${limit(field.max)}${unit}. Enter to apply, Escape to cancel.`}
+      value={draft ?? formatted}
+      onFocus={() => {
+        cancelled.current = false
+        setDraft(numeric)
+      }}
+      onChange={(event) => setDraft(event.currentTarget.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          cancelled.current = true
+          event.currentTarget.blur()
+        } else if (event.key === 'Enter') {
+          event.preventDefault()
+          event.currentTarget.blur()
+        }
+      }}
+    />
+  )
+}
+
 export function Range({ field, value, onChange, onReset, overridden = false, disabled = false, label = field.label, valueLabel, resetLabel }: RangeProps) {
   const id = useId()
   const fill = ((value - field.min) / (field.max - field.min)) * 100
@@ -87,9 +145,7 @@ export function Range({ field, value, onChange, onReset, overridden = false, dis
     <div className={disabled ? 'range is-disabled' : 'range'}>
       <div className="range-head">
         <label htmlFor={id} className="control-label">{label}</label>
-        <output htmlFor={id} className={overridden ? 'range-value is-custom' : 'range-value'}>
-          {valueLabel ?? (field.format ? field.format(value) : value)}
-        </output>
+        <RangeValue field={field} value={value} label={label} onChange={onChange} overridden={overridden} disabled={disabled} valueLabel={valueLabel} />
         {onReset && (
           <button type="button" className="range-reset" onClick={onReset} disabled={!overridden} aria-label={resetLabel ?? `Restore ${slot}${field.label.toLowerCase()} to preset`} title={resetLabel ?? 'Restore preset value'}>
             <ResetIcon width={13} height={13} />
@@ -106,6 +162,7 @@ export function Range({ field, value, onChange, onReset, overridden = false, dis
         value={value}
         disabled={disabled}
         aria-label={field.slot ? `${field.slot} ${field.label}` : undefined}
+        aria-valuetext={valueLabel ?? field.format?.(value)}
         aria-describedby={field.hint ? `${id}-hint` : undefined}
         style={{ '--fill': `${fill}%` } as CSSProperties}
         onChange={(event) => onChange(Number(event.currentTarget.value))}

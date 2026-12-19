@@ -81,6 +81,8 @@ export interface RangeField {
   step: number
   /** Present for preset-derived values that can be restored individually. */
   slot?: 'metal' | 'enamel'
+  /** Multiply stored values by this factor for numeric entry in the displayed units. */
+  displayScale?: number
   format?: (value: number) => string
 }
 
@@ -90,30 +92,30 @@ const share = (value: number) => `${(value * 100).toFixed(1).replace(/\.0$/, '')
 const degrees = (value: number) => `${Math.round(value)}°`
 
 export const ranges = {
-  framePadding: { key: 'framePadding', label: 'Artwork inset', hint: 'Gap between the artwork and the frame edge', min: 0, max: 0.45, step: 0.01, format: percent },
-  innerRing: { key: 'innerRing', label: 'Inner ring', hint: 'A second line inside the frame', min: 0, max: 0.05, step: 0.002, format: (v) => (v ? percent(v / 0.05) : 'Off') },
-  metalRoughness: { key: 'metalRoughness', slot: 'metal', label: 'Satin', hint: 'Mirror polish to soft satin', min: 0, max: 1, step: 0.01, format: percent },
-  metalBrushed: { key: 'metalBrushed', slot: 'metal', label: 'Brushed', hint: 'Fine circular grain', min: 0, max: 1, step: 0.01, format: percent },
-  metalIridescence: { key: 'metalIridescence', slot: 'metal', label: 'Iridescence', hint: 'Oil-slick colour shift', min: 0, max: 1, step: 0.01, format: percent },
-  enamelRoughness: { key: 'enamelRoughness', slot: 'enamel', label: 'Satin', hint: 'Glossy to matte colour', min: 0, max: 1, step: 0.01, format: percent },
-  enamelClearcoat: { key: 'enamelClearcoat', slot: 'enamel', label: 'Clear coat', hint: 'Glassy layer on top', min: 0, max: 1, step: 0.01, format: percent },
-  enamelMetalness: { key: 'enamelMetalness', slot: 'enamel', label: 'Metallic', hint: 'Candy-paint shimmer', min: 0, max: 1, step: 0.01, format: percent },
-  enamelFlakes: { key: 'enamelFlakes', slot: 'enamel', label: 'Glitter', hint: 'Sparkling flakes', min: 0, max: 1, step: 0.01, format: percent },
-  depth: { key: 'depth', label: 'Depth', hint: 'How far the metal stands out', min: 0.01, max: 0.12, step: 0.005, format: (v) => percent(v / 0.12) },
-  rim: { key: 'rim', label: 'Rim width', hint: 'Metal border around the whole silhouette', min: 0, max: 0.08, step: 0.002, format: (v) => percent(v / 0.08) },
-  outline: { key: 'outline', label: 'Wire width', hint: 'Metal wires between colours. Auto adds them to multi-colour art without strokes.', min: 0, max: 0.04, step: 0.001, format: share },
-  bevel: { key: 'bevel', label: 'Bevel width', hint: 'Slope along the edges of raised shapes', min: 0.002, max: 0.08, step: 0.002, format: share },
-  edge: { key: 'edge', label: 'Edge rounding', hint: 'Softness of the outer edge', min: 0.002, max: 0.05, step: 0.001, format: share },
-  enamelLevel: { key: 'enamelLevel', label: 'Enamel fill', hint: 'How full the colour pools are', min: 0, max: 1, step: 0.01, format: percent },
-  domeWidth: { key: 'domeWidth', label: 'Dome spread', hint: 'How far enamel curves up from the walls', min: 0.005, max: 0.15, step: 0.005, format: share },
+  framePadding: { key: 'framePadding', label: 'Artwork inset', hint: 'Gap between the artwork and the frame edge', min: 0, max: 0.45, step: 0.01, displayScale: 100, format: percent },
+  innerRing: { key: 'innerRing', label: 'Inner ring', hint: 'A second line inside the frame', min: 0, max: 0.05, step: 0.002, displayScale: 100 / 0.05, format: (v) => (v ? percent(v / 0.05) : 'Off') },
+  metalRoughness: { key: 'metalRoughness', slot: 'metal', label: 'Satin', hint: 'Mirror polish to soft satin', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
+  metalBrushed: { key: 'metalBrushed', slot: 'metal', label: 'Brushed', hint: 'Fine circular grain', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
+  metalIridescence: { key: 'metalIridescence', slot: 'metal', label: 'Iridescence', hint: 'Oil-slick colour shift', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
+  enamelRoughness: { key: 'enamelRoughness', slot: 'enamel', label: 'Satin', hint: 'Glossy to matte colour', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
+  enamelClearcoat: { key: 'enamelClearcoat', slot: 'enamel', label: 'Clear coat', hint: 'Glassy layer on top', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
+  enamelMetalness: { key: 'enamelMetalness', slot: 'enamel', label: 'Metallic', hint: 'Candy-paint shimmer', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
+  enamelFlakes: { key: 'enamelFlakes', slot: 'enamel', label: 'Glitter', hint: 'Sparkling flakes', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
+  depth: { key: 'depth', label: 'Depth', hint: 'How far the metal stands out', min: 0.01, max: 0.12, step: 0.005, displayScale: 100 / 0.12, format: (v) => percent(v / 0.12) },
+  rim: { key: 'rim', label: 'Rim width', hint: 'Metal border around the whole silhouette', min: 0, max: 0.08, step: 0.002, displayScale: 100 / 0.08, format: (v) => percent(v / 0.08) },
+  outline: { key: 'outline', label: 'Wire width', hint: 'Metal wires between colours. Auto adds them to multi-colour art without strokes.', min: 0, max: 0.04, step: 0.001, displayScale: 100, format: share },
+  bevel: { key: 'bevel', label: 'Bevel width', hint: 'Slope along the edges of raised shapes', min: 0.002, max: 0.08, step: 0.002, displayScale: 100, format: share },
+  edge: { key: 'edge', label: 'Edge rounding', hint: 'Softness of the outer edge', min: 0.002, max: 0.05, step: 0.001, displayScale: 100, format: share },
+  enamelLevel: { key: 'enamelLevel', label: 'Enamel fill', hint: 'How full the colour pools are', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
+  domeWidth: { key: 'domeWidth', label: 'Dome spread', hint: 'How far enamel curves up from the walls', min: 0.005, max: 0.15, step: 0.005, displayScale: 100, format: share },
   smoothing: { key: 'smoothing', label: 'Smoothing', hint: 'Softens small details in the relief', min: 0, max: 4, step: 0.1, format: (v) => v.toFixed(1) },
-  floor: { key: 'floor', label: 'Recess', hint: 'Height of the areas between wires', min: 0, max: 0.8, step: 0.02, format: (v) => percent(v / 0.8) },
-  enamelDome: { key: 'enamelDome', label: 'Enamel dome', hint: 'Pillowy colour fields', min: -0.3, max: 0.4, step: 0.01, format: (v) => (v * 100).toFixed(0) },
-  thickness: { key: 'thickness', label: 'Edge thickness', hint: 'Side wall of the badge', min: 0, max: 0.08, step: 0.002, format: (v) => percent(v / 0.08) },
-  ao: { key: 'ao', label: 'Contact shadows', hint: 'Darkens creases and corners', min: 0, max: 1, step: 0.01, format: percent },
+  floor: { key: 'floor', label: 'Recess', hint: 'Height of the areas between wires', min: 0, max: 0.8, step: 0.02, displayScale: 100 / 0.8, format: (v) => percent(v / 0.8) },
+  enamelDome: { key: 'enamelDome', label: 'Enamel dome', hint: 'Pillowy colour fields', min: -0.3, max: 0.4, step: 0.01, displayScale: 100, format: (v) => (v * 100).toFixed(0) },
+  thickness: { key: 'thickness', label: 'Edge thickness', hint: 'Side wall of the badge', min: 0, max: 0.08, step: 0.002, displayScale: 100 / 0.08, format: (v) => percent(v / 0.08) },
+  ao: { key: 'ao', label: 'Contact shadows', hint: 'Darkens creases and corners', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
   environmentRotation: { key: 'environmentRotation', label: 'Light direction', min: -180, max: 180, step: 1, format: degrees },
   exposure: { key: 'exposure', label: 'Brightness', min: 0.2, max: 3, step: 0.01, format: (v) => `${v.toFixed(2)}×` },
-  shadow: { key: 'shadow', label: 'Drop shadow', min: 0, max: 1, step: 0.01, format: percent },
+  shadow: { key: 'shadow', label: 'Drop shadow', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
   tiltMax: { key: 'tiltMax', label: 'Tilt range', hint: 'How far the badge leans toward the pointer', min: 0, max: 45, step: 1, format: degrees },
   poseRoll: { key: 'poseRoll', label: 'Rotate', hint: 'Clockwise', min: -45, max: 45, step: 1, format: degrees },
   poseYaw: { key: 'poseYaw', label: 'Turn', hint: 'Left to right', min: -45, max: 45, step: 1, format: degrees },
