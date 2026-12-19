@@ -89,21 +89,22 @@ function RangeValue({ field, value, label, onChange, overridden, disabled, value
   }, [editing])
   const scale = field.displayScale ?? 1
   const formatted = valueLabel ?? field.format?.(value) ?? String(value)
-  const numeric = String(Number((value * scale).toFixed(2)))
+  // Auto and an explicit width can share the same slider position.
+  const initialText = valueLabel ?? String(Number((value * scale).toFixed(2)))
   const unit = field.format?.(field.max).match(/[%°×]$/)?.[0] ?? ''
   const name = field.slot ? `${field.slot} ${label}` : label
   const limit = (n: number) => Number((n * scale).toFixed(2))
 
   function commit() {
     setDraft(null)
-    if (cancelled.current || draft === null || draft === numeric) return
+    if (cancelled.current || draft === null || draft === initialText) return
     const text = draft.trim().replace(',', '.')
     const number = unit && text.endsWith(unit) ? text.slice(0, -1).trim() : text
     if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(number)) return
     const steps = Math.round((Number(number) / scale - field.min) / field.step)
     const snapped = Number((field.min + steps * field.step).toFixed(6))
     const next = Math.max(field.min, Math.min(field.max, snapped))
-    if (next !== value) onChange(next)
+    if (valueLabel !== undefined || next !== value) onChange(next)
   }
 
   return (
@@ -118,7 +119,7 @@ function RangeValue({ field, value, label, onChange, overridden, disabled, value
       value={draft ?? formatted}
       onFocus={() => {
         cancelled.current = false
-        setDraft(numeric)
+        setDraft(initialText)
       }}
       onChange={(event) => setDraft(event.currentTarget.value)}
       onBlur={commit}
