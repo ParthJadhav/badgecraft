@@ -205,8 +205,7 @@ function ShapeDetails({ state, edit }: { state: StudioState; edit: Edit }) {
       <PlainRange field={ranges.rim} state={state} edit={edit} />
       <Range
         field={ranges.outline}
-        value={state.outline ?? defaults.autoOutline}
-        valueLabel={state.outline === null ? 'Auto' : undefined}
+        value={state.outline ?? { auto: defaults.autoOutline }}
         overridden={state.outline !== null}
         onChange={(outline) => edit({ outline }, 'outline')}
         onReset={() => edit({ outline: null }, 'outline-reset')}
