@@ -103,8 +103,9 @@ function readViewBox(svg: Element): Box | null {
   const w = svg.getAttribute('width')
   const h = svg.getAttribute('height')
   if (w && h && !w.includes('%') && !h.includes('%')) {
-    const pw = parseFloat(w)
-    const ph = parseFloat(h)
+    // Resolved to user units: "50mm" is about 189 of them, not 50.
+    const pw = (svg as SVGSVGElement).width.baseVal.value
+    const ph = (svg as SVGSVGElement).height.baseVal.value
     if (pw > 0 && ph > 0) return [0, 0, pw, ph]
   }
   return null
@@ -116,12 +117,16 @@ function hrefOf(el: Element): string | null {
 
 /** Replace <use> with real copies so every instance can be styled independently. */
 function inlineUses(root: Element): void {
+  // Copies keep their ids so "#id" CSS still matches them. Look targets up
+  // before the first copy exists, or a later <use> would resolve to a copy.
+  const targets = new Map<string, Element>()
+  for (const el of root.querySelectorAll('[id]')) if (!targets.has(el.id)) targets.set(el.id, el)
   for (let pass = 0; pass < 4; pass++) {
     const uses = [...root.getElementsByTagNameNS(SVG_NS, 'use')].filter((u) => !u.closest(NON_RENDERED))
     if (uses.length === 0) return
     for (const use of uses) {
       const href = hrefOf(use)
-      const target = href?.startsWith('#') ? [...root.querySelectorAll('[id]')].find((el) => el.id === href.slice(1)) : null
+      const target = href?.startsWith('#') ? targets.get(href.slice(1)) : null
       if (!target || target.contains(use)) {
         use.remove()
         continue
@@ -138,23 +143,54 @@ function inlineUses(root: Element): void {
       group.setAttribute('transform', transform)
       if (target.localName === 'symbol') {
         const inner = doc.createElementNS(SVG_NS, 'svg')
+        // The symbol's own presentation (fill, stroke, class, style) is inherited by its children.
+        for (const attr of [...target.attributes]) {
+          if (!/^(x|y|width|height|refX|refY)$/.test(attr.name)) inner.setAttribute(attr.name, attr.value)
+        }
         inner.setAttribute('width', use.getAttribute('width') ?? target.getAttribute('width') ?? '100%')
         inner.setAttribute('height', use.getAttribute('height') ?? target.getAttribute('height') ?? '100%')
-        for (const name of ['viewBox', 'preserveAspectRatio']) {
-          const v = target.getAttribute(name)
-          if (v) inner.setAttribute(name, v)
-        }
         inner.setAttribute('overflow', 'visible')
         for (const child of [...target.childNodes]) inner.appendChild(child.cloneNode(true))
         group.appendChild(inner)
       } else {
-        const copy = target.cloneNode(true) as Element
-        copy.removeAttribute('id')
-        group.appendChild(copy)
+        group.appendChild(target.cloneNode(true))
       }
       use.replaceWith(group)
     }
   }
+}
+
+/**
+ * Artwork colours are often custom properties on :root. Classification runs in
+ * a shadow tree, where :root matches nothing, so let it match the artwork too.
+ */
+function scopeRootRules(root: Element): void {
+  root.setAttribute('data-mb-root', '')
+  for (const style of root.querySelectorAll('style')) {
+    if (style.textContent?.includes(':root')) {
+      style.textContent = style.textContent.replace(/:root\b/g, ':is(:root,[data-mb-root])')
+    }
+  }
+}
+
+/** Move the artwork into a nested <svg> that keeps its own coordinate system. */
+function nestArtwork(user: Element, userBox: Box, [x, y, width, height]: Box): Element {
+  const inner = user.ownerDocument.createElementNS(SVG_NS, 'svg')
+  for (const attr of [...user.attributes]) {
+    if (/^(xmlns(:.*)?|width|height|x|y|viewBox|preserveAspectRatio|version|baseProfile)$/.test(attr.name)) continue
+    inner.setAttribute(attr.name, attr.value)
+  }
+  // Set as styles too: a page-sized "width: 1em" on the artwork's root would
+  // otherwise win over the attributes and shrink the nested viewport.
+  for (const [name, value] of Object.entries({ x, y, width, height })) {
+    inner.setAttribute(name, String(value))
+    ;(inner as SVGSVGElement).style.setProperty(name, `${value}px`, 'important')
+  }
+  ;(inner as SVGSVGElement).style.setProperty('overflow', 'visible', 'important')
+  inner.setAttribute('viewBox', userBox.join(' '))
+  inner.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+  while (user.firstChild) inner.appendChild(user.firstChild)
+  return inner
 }
 
 function composeFrame(user: Element, userBox: Box, frame: ResolvedFrame): Element {
@@ -187,19 +223,7 @@ function composeFrame(user: Element, userBox: Box, frame: ResolvedFrame): Elemen
   }
 
   const pad = frame.padding * 100
-  const inner = doc.createElementNS(SVG_NS, 'svg')
-  for (const attr of [...user.attributes]) {
-    if (/^(xmlns(:.*)?|width|height|x|y|viewBox|preserveAspectRatio|version|baseProfile)$/.test(attr.name)) continue
-    inner.setAttribute(attr.name, attr.value)
-  }
-  inner.setAttribute('x', String(pad))
-  inner.setAttribute('y', String(pad))
-  inner.setAttribute('width', String(100 - 2 * pad))
-  inner.setAttribute('height', String(100 - 2 * pad))
-  inner.setAttribute('viewBox', userBox.join(' '))
-  inner.setAttribute('preserveAspectRatio', 'xMidYMid meet')
-  inner.setAttribute('overflow', 'visible')
-  while (user.firstChild) inner.appendChild(user.firstChild)
+  const inner = nestArtwork(user, userBox, [pad, pad, 100 - 2 * pad, 100 - 2 * pad])
   root.appendChild(inner)
   return root
 }
@@ -327,6 +351,7 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
 
   try {
     inlineUses(root)
+    scopeRootRules(root)
     shadow.appendChild(root)
     let box = readViewBox(root)
     if (!box) {
@@ -339,6 +364,13 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
       root.replaceWith(framed)
       root = framed
       box = [0, 0, 100, 100]
+    } else {
+      // The padded square below becomes the outer viewBox. Percentages in the
+      // artwork must keep resolving against the artwork's own box.
+      const outer = document.createElementNS(SVG_NS, 'svg')
+      outer.appendChild(nestArtwork(root, box, box))
+      root.replaceWith(outer)
+      root = outer
     }
 
     const all = [...root.querySelectorAll('*')].filter((el) => !el.closest(NON_RENDERED))
