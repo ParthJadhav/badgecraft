@@ -145,11 +145,13 @@ export class Renderer {
   })
   private listeners = new Set<() => void>()
   // Uniform uploads consume these synchronously; reuse the packing buffers
-  // across every badge/frame instead of creating four typed arrays per draw.
+  // across every badge/frame instead of creating typed arrays per draw.
   private materialColor = new Float32Array(16)
   private materialA = new Float32Array(16)
   private materialB = new Float32Array(16)
   private materialC = new Float32Array(16)
+  private transmission = new Float32Array(4)
+  private ior = new Float32Array(4)
 
   /** The page-wide renderer, or null when WebGL2 is unavailable. */
   static shared(): Renderer | null {
@@ -584,6 +586,12 @@ export class Renderer {
 
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, p.maps.surface)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, p.maps.weights)
+    p.materials.forEach((m, i) => {
+      this.transmission[i] = m.transmission * (1 - m.metalness)
+      this.ior[i] = m.ior
+    })
 
     if (p.shadow > 0 && !p.locked) {
       const s = this.shadowProgram
@@ -593,10 +601,13 @@ export class Renderer {
       gl.uniformMatrix4fv(s.u.uModel, false, model)
       gl.uniformMatrix4fv(s.u.uViewProj, false, viewProj)
       gl.uniform1i(s.u.uSurface, 0)
+      gl.uniform1i(s.u.uWeights, 2)
+      gl.uniform4fv(s.u.uTransmission, this.transmission)
       gl.uniform1f(s.u.uZ, -thickness - 0.01)
       gl.uniform1f(s.u.uOffset, 0.018)
       gl.uniform1f(s.u.uOpacity, p.shadow)
       gl.uniform1f(s.u.uBlur, 0.022 * p.maps.size)
+      gl.uniform1f(s.u.uMapSize, p.maps.size)
       gl.bindVertexArray(this.shadowQuad)
       gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0)
       gl.depthMask(true)
@@ -606,8 +617,6 @@ export class Renderer {
     gl.useProgram(b.program)
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, p.maps.albedo)
-    gl.activeTexture(gl.TEXTURE2)
-    gl.bindTexture(gl.TEXTURE_2D, p.maps.weights)
     gl.activeTexture(gl.TEXTURE3)
     gl.bindTexture(gl.TEXTURE_2D, p.env.spec)
     gl.activeTexture(gl.TEXTURE4)
@@ -696,5 +705,7 @@ export class Renderer {
     gl.uniform4fv(u.uMatA, a)
     gl.uniform4fv(u.uMatB, b)
     gl.uniform4fv(u.uMatC, c)
+    gl.uniform4fv(u.uTransmission, this.transmission)
+    gl.uniform4fv(u.uIor, this.ior)
   }
 }

@@ -30,6 +30,7 @@ test('help, version and material discovery need no browser', async () => {
   const presets = (await run(['--list-presets'])).stdout
   assert.match(presets, /gold/)
   assert.match(presets, /holographic/)
+  assert.match(presets, /^glass$/m)
 })
 
 test('reject invalid arguments before launching Chrome', async () => {

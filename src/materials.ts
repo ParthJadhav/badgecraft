@@ -10,6 +10,7 @@ const BASE: ResolvedMaterial = {
   roughness: 0.4,
   clearcoat: 0,
   clearcoatRoughness: 0.05,
+  transmission: 0,
   ior: 1.5,
   iridescence: 0,
   iridescenceThickness: 450,
@@ -47,6 +48,7 @@ export const materials: Record<MaterialPreset, Material> = {
   enamel: { useSvgColor: true, metalness: 0, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.09 },
   'matte-enamel': { useSvgColor: true, metalness: 0, roughness: 0.62, clearcoat: 0.15, clearcoatRoughness: 0.4 },
   candy: { useSvgColor: true, metalness: 0.85, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04 },
+  glass: { metalness: 0, roughness: 0.03, transmission: 1, ior: 1.52 },
   glitter: {
     useSvgColor: true,
     metalness: 0.2,
@@ -89,7 +91,7 @@ export function resolveMaterial(input: MaterialInput | undefined, slot: Material
   const out: ResolvedMaterial = { ...BASE, ...withoutUndefined(spec) }
   const ranges = {
     metalness: [0, 1], roughness: [0, 1], clearcoat: [0, 1], clearcoatRoughness: [0, 1],
-    ior: [1, 3], iridescence: [0, 1], iridescenceThickness: [100, 1200],
+    transmission: [0, 1], ior: [1, 3], iridescence: [0, 1], iridescenceThickness: [100, 1200],
     flakes: [0, 1], flakeScale: [1, 10000], brushed: [0, 1], emissive: [0, 1],
   } as const
   for (const key of Object.keys(ranges) as (keyof typeof ranges)[]) {

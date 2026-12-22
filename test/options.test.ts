@@ -4,6 +4,21 @@ import { resolveMaterial } from '../src/materials'
 import { parseColor } from '../src/color'
 
 describe('public numeric options', () => {
+  it('tints glass fills from the SVG and keeps other glass slots clear by default', () => {
+    const original = resolveOptions({ svg: '' })
+    const glass = resolveOptions({ svg: '', metal: 'glass', enamel: 'glass', base: 'glass', accent: 'glass' })
+    expect(glass.render.materials.map(m => m.useSvgColor)).toEqual([false, true, false, false])
+    expect(glass.render.materials.every(m => m.metalness === 0 && m.transmission > 0)).toBe(true)
+    expect(original.render.materials.every(m => m.transmission === 0)).toBe(true)
+    expect(glass.bakeKey).toBe(original.bakeKey)
+    expect(glass.renderKey).not.toBe(original.renderKey)
+    expect(resolveMaterial({ preset: 'glass', color: '#abcdef' }, 'enamel').useSvgColor).toBe(false)
+  })
+  it('bounds transmission and accepts an explicit opaque override', () => {
+    for (const [input, expected] of [[NaN, 0], [-1, 0], [0, 0], [0.6, 0.6], [2, 1]]) {
+      expect(resolveMaterial({ preset: 'glass', transmission: input }, 'base').transmission).toBe(expected)
+    }
+  })
   it('undefined overrides preserve preset values', () => {
     expect(resolveMaterial({ preset: 'gold', roughness: undefined }, 'metal').roughness).toBe(.24)
     expect(resolveMaterial({ preset: 'glitter', flakes: undefined }, 'enamel').flakes).toBe(.9)

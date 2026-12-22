@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { choosePreset, defaultState, effectiveValue, generateCode, restoreState } from '../playground/site/studio/model'
+import { choosePreset, currentOptions, defaultState, effectiveValue, generateCode, isSingleInk, refitSolidGlass, restoreState, solidGlassPatch } from '../playground/site/studio/model'
+
+const icon = '<svg><path d="M0 0h9v9z"/></svg>'
+const colourful = '<svg><path fill="#ea4335"/><path fill="#4285f4"/></svg>'
 
 describe('Studio model', () => {
   it('falls back to the default artwork for retired examples', () => {
@@ -32,7 +35,60 @@ describe('Studio model', () => {
     const state = { ...defaultState(), metal: 'brushed-gold' as const }
     expect(effectiveValue(state, 'metalBrushed')).toBe(0.7)
     expect(effectiveValue({ ...state, metalBrushed: 0 }, 'metalBrushed')).toBe(0)
-    expect(choosePreset('metal', 'silver')).toEqual({ metal: 'silver', metalRoughness: null, metalBrushed: null, metalIridescence: null })
+    expect(choosePreset('metal', 'silver')).toEqual({ metal: 'silver', metalColor: null, metalUseSvgColor: null, metalTransmission: null, metalRoughness: null, metalBrushed: null, metalIridescence: null })
+  })
+
+  it('round-trips glass settings and clears transmission on preset changes', () => {
+    const state = restoreState({ enamel: 'glass', enamelTransmission: 0.72, base: 'glass', metal: 'glass', accent: 'glass' })
+    expect(effectiveValue(state, 'baseTransmission')).toBe(1)
+    const code = generateCode(state, '<svg/>', 'vanilla')
+    expect(code).toContain('"transmission": 0.72')
+    expect(code.match(/"glass"/g)).toHaveLength(4)
+    const restored = { ...state, ...choosePreset('enamel', 'candy') }
+    expect(generateCode(restored, '<svg/>', 'react')).not.toContain('"transmission"')
+  })
+
+  it.each(['metal', 'enamel', 'base', 'accent'] as const)('restores and resets independent %s glass settings', slot => {
+    const state = restoreState({
+      [slot]: 'glass', [`${slot}Color`]: '#eb435a', [`${slot}Transmission`]: 0.6, [`${slot}Roughness`]: 0.85,
+    })
+    expect(effectiveValue(state, `${slot}Color`)).toBe('#eb435a')
+    expect(currentOptions(state)[slot]).toEqual({ preset: 'glass', color: '#eb435a', transmission: 0.6, roughness: 0.85 })
+    expect(currentOptions({ ...state, ...choosePreset(slot, 'silver') })[slot]).toEqual({ preset: 'silver' })
+  })
+
+  it('applies, saves and exports the solid glass look', () => {
+    const google = defaultState('google')
+    const state = { ...google, ...solidGlassPatch(google, colourful) }
+    expect(state).toMatchObject({ artwork: 'google', mode: 'embossed', metal: 'glass', metalUseSvgColor: true, rim: 0, outline: 0, profile: 'pillow' })
+    expect(restoreState(structuredClone(state))).toEqual(state)
+    expect(currentOptions(state).metal).toEqual({ preset: 'glass', useSvgColor: true })
+    expect(generateCode(state, '<svg/>', 'react')).toContain('"useSvgColor": true')
+    expect(defaultState('glass-star')).toMatchObject({ artwork: 'star', metal: 'glass', profile: 'chamfer', bevel: 0.16 })
+    expect({ ...state, ...choosePreset('metal', 'gold') }.metalUseSvgColor).toBeNull()
+  })
+
+  it('recognises artwork drawn in one neutral ink', () => {
+    expect(isSingleInk(icon, '#ffffff')).toBe(true)
+    expect(isSingleInk('<svg fill="none" stroke="currentColor"><path d="M0 0h9"/></svg>', '#ffffff')).toBe(true)
+    expect(isSingleInk('<svg fill="none" stroke="currentColor"><path d="M0 0h9"/></svg>', '#ff0000')).toBe(false)
+    expect(isSingleInk('<svg><path style="fill:#000"/><path fill="black"/></svg>', '#ffffff')).toBe(true)
+    expect(isSingleInk('<svg><path fill="#111"/><path fill="#fff"/></svg>', '#ffffff')).toBe(false)
+    expect(isSingleInk('<svg><path fill="tomato"/></svg>', '#ffffff')).toBe(false)
+    expect(isSingleInk('<svg><image href="a.png"/></svg>', '#ffffff')).toBe(false)
+    expect(isSingleInk(colourful, '#ffffff')).toBe(false)
+  })
+
+  it('fits solid glass to the artwork and frame until it is customised', () => {
+    const apple = defaultState('apple')
+    const framed = { ...apple, ...solidGlassPatch(apple, icon) }
+    expect(framed).toMatchObject({ frame: 'circle', metalTransmission: 0.3, metalUseSvgColor: null, baseColor: '#4a7dff' })
+    expect(refitSolidGlass(framed, icon, { ...framed, frame: 'none' }, icon)).toMatchObject({ metalColor: '#4a7dff', baseColor: null, metalTransmission: null })
+    expect(refitSolidGlass(framed, icon, { ...framed, artwork: 'google' }, colourful)).toMatchObject({ metalUseSvgColor: true, baseColor: null, baseRoughness: 0.3 })
+    const custom = { ...framed, baseColor: '#ff0000' }
+    const kept = { ...custom, artwork: 'google' as const }
+    expect(refitSolidGlass(custom, icon, kept, colourful)).toBe(kept)
+    expect(refitSolidGlass(framed, icon, custom, icon)).toBe(custom)
   })
 
   it('writes only the changed shape settings into code', () => {

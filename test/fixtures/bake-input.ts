@@ -29,10 +29,10 @@ export function ringBadge(size: number) {
       const wire = d > size * 0.3 && d < size * 0.34
       const fill = d <= size * 0.3
       if (wire) {
-        roles[i * 4] = 255
-        slotsB[i * 4] = 255
+        roles[i * 4] = roles[i * 4 + 1] = 255
+        slotsB[i * 4] = slotsB[i * 4 + 2] = 255
       } else if (fill) {
-        roles[i * 4 + 2] = 255
+        roles[i * 4 + 2] = roles[i * 4 + 1] = 255
         slotsB[i * 4 + 1] = 255
         albedo.set([220, 30, 90, 255], i * 4)
       }

@@ -84,6 +84,79 @@ try {
     await page.close()
   }
 
+  // Glass changes the visible surface and the exported alpha without a new bake.
+  {
+    const opts = { shadow: 0, pose: { pitch: 0, yaw: 0 }, interaction: 'none' }
+    const { page, errors } = await open('/gallery.html?only=star&opts=' + encodeURIComponent(JSON.stringify(opts)))
+    const result = await page.evaluate(async () => {
+      const [badge] = window.__badges
+      const ctx = new OffscreenCanvas(200, 200).getContext('2d')
+      // Read well inside the raised star and the surrounding circular plate.
+      async function sample(options) {
+        badge.update(options)
+        const image = await createImageBitmap(await badge.toBlob())
+        ctx.clearRect(0, 0, 200, 200)
+        ctx.drawImage(image, 0, 0, 200, 200)
+        image.close()
+        return {
+          star: [...ctx.getImageData(100, 100, 1, 1).data],
+          plate: [...ctx.getImageData(100, 160, 1, 1).data],
+        }
+      }
+      const original = badge.toDataURL()
+      const clear = await sample({ metal: 'glass' })
+      const glass = badge.toDataURL()
+      const frosted = await sample({ metal: { preset: 'glass', roughness: 0.9 } })
+      badge.update({ metal: { preset: 'glass', ior: 1.8 } })
+      const refracted = badge.toDataURL() !== glass
+      const solid = await sample({ metal: { preset: 'glass', transmission: 0 } })
+      const back = await sample({ pose: { pitch: 0, yaw: 180 }, metal: 'glass' })
+      const red = { preset: 'glass', color: '#ff3030' }
+      const inset = await sample({ metal: 'silver', base: red })
+      // Composite a full glass disc over white: primaries must stay equally vivid.
+      const tints = []
+      for (const color of ['#ff3030', '#30ff30', '#3030ff', '#ffffff']) {
+        const { plate: [r, g, b, a] } = await sample({ pose: { pitch: 0, yaw: 0 }, metal: 'silver', base: { preset: 'glass', color } })
+        tints.push([r, g, b].map(v => Math.round(v * a / 255 + 255 - a)))
+      }
+      badge.update({ metal: 'glass', base: 'glass' })
+      // The shared WebGL canvas holds the full-resolution frame just drawn.
+      const gl = badge.renderer.gl
+      badge.renderNow()
+      const [, , width, height] = gl.getParameter(gl.VIEWPORT)
+      const raw = new Uint8Array(width * height * 4)
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw)
+      let invalid = 0
+      for (let i = 0; i < raw.length; i += 4) if (Math.max(raw[i], raw[i + 1], raw[i + 2]) > raw[i + 3] + 1) invalid++
+      const brightness = () => {
+        const { data } = badge.canvas.getContext('2d').getImageData(0, 0, badge.canvas.width, badge.canvas.height)
+        return data.reduce((sum, value, i) => i % 4 === 3 ? sum + value : sum, 0)
+      }
+      const still = brightness()
+      badge.shine = 0.5
+      badge.renderNow()
+      const glint = brightness() / still
+      badge.shine = 0
+      badge.update({ metal: 'gold', base: 'obsidian', pose: { pitch: 0, yaw: 0 } })
+      return { tints, invalid, glint, clear, frosted, refracted, solid, back, inset, restored: badge.toDataURL() === original }
+    })
+    const { clear, frosted, back, inset } = result
+    check('glass PNG has a translucent star and opaque backplate', clear.star[3] > 0 && clear.star[3] < 240 && clear.plate[3] === 255)
+    check('glass responds to IOR and zero transmission restores opacity', result.refracted && result.solid.star[3] === 255)
+    check('frosted glass scatters more light', frosted.star[3] > clear.star[3] + 30)
+    check('glass star stays distinct from the opaque plate on the reverse', back.star[3] > 0 && back.star[3] < 240 && back.plate[3] === 255)
+    check('reverse preserves a tinted glass plate behind silver details', inset.star[3] === 255 && inset.plate[3] < 255 && inset.plate[0] > inset.plate[2] + 30, JSON.stringify(inset))
+    const [red, green, blue, white] = result.tints
+    // The same tint rotated through the channels must separate equally from the other two.
+    const separation = [[red, 0], [green, 1], [blue, 2]].flatMap(([rgb, own]) => rgb.filter((_, i) => i !== own).map(v => rgb[own] - v))
+    const vivid = Math.min(...separation) > 80 && Math.max(...separation) - Math.min(...separation) <= 6
+    check('glass tints keep their hue over a white page', vivid && Math.min(...white) > 225 && Math.max(...white) - Math.min(...white) <= 4, JSON.stringify(result.tints))
+    check('glint is visible on clear glass', result.glint > 1.1, String(result.glint))
+    check('glass pixels are valid premultiplied colours', result.invalid === 0, String(result.invalid))
+    check('switching back to gold restores the original image', result.restored && errors.length === 0, errors.join(' | '))
+    await page.close()
+  }
+
   // 2. Edge cases.
   {
     const { page } = await open('/test.html')

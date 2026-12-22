@@ -1,6 +1,6 @@
 # badgecraft
 
-Turn **static SVG artwork** into a physically based, interactive **3D badge** in metal, enamel, candy paint, glitter, pearl or holographic finishes, like the Apple Fitness award medals. Strokes become polished metal wires, fills become glossy enamel, and the whole thing is lit by a real PBR material system: metalness, roughness, clear-coat, image-based reflections, iridescence, metallic flakes and brushed metal.
+Turn **static SVG artwork** into a physically based, interactive **3D badge** in metal, enamel, glass, candy paint, glitter, pearl or holographic finishes, like the Apple Fitness award medals. Strokes become polished metal wires, fills become glossy enamel, and the whole thing is lit by a real PBR material system: metalness, roughness, clear-coat, image-based reflections, iridescence, metallic flakes and brushed metal.
 
 Works with **React**, **Vue**, as a **Web Component** (Svelte, Angular, Solid, Astro, plain HTML), or from vanilla JS.
 
@@ -15,7 +15,7 @@ import { Badgecraft } from 'badgecraft/react'
 ```
 
 - **Any SVG in:** paths, text, gradients, `<use>`/`<symbol>`, `<style>` classes, clip paths, masks, `currentColor`, embedded images. The browser's own SVG renderer is used, so what you see in the SVG is what gets sculpted.
-- **Real materials:** GGX microfacet specular with multi-scattering, split-sum image-based lighting, clear-coat, thin-film iridescence, sparkle flakes and brushed metal. 23 presets (gold, rose-gold, silver, chrome, copper, candy, glitter, pearl, holographic…) or fully custom.
+- **Real materials:** GGX microfacet specular with multi-scattering, split-sum image-based lighting, clear-coat, thin-film iridescence, sparkle flakes and brushed metal. 24 presets (gold, rose-gold, silver, chrome, copper, candy, glitter, glass, pearl, holographic…) or fully custom.
 - **Real 3D:** the relief is displaced geometry with a rounded edge and a back plate. Tilt it on hover, drag-spin it with inertia, or call `spin()`.
 - **Shared rendering:** no browser runtime dependencies in the core renderer. Badges share a WebGL2 context, identical artwork shares baked maps and GPU textures, and baking uses a bounded Web Worker pool with a main-thread fallback. Static settled badges stop drawing. See [performance measurement](docs/performance.md) for reproducible workloads and historical results.
 - **Safe everywhere:** SSR-safe imports, a sized placeholder on the server, a flat SVG fallback without WebGL2, `prefers-reduced-motion` respected, and badges exposed as `role="img"`.
@@ -251,13 +251,76 @@ base: { preset: 'onyx', color: '#14233f' }
 | `metalness`                           | 0 = dielectric (enamel, paint), 1 = metal                                   |
 | `roughness`                           | 0 = mirror … 1 = diffuse                                                    |
 | `clearcoat`, `clearcoatRoughness`     | glossy lacquer layer on top                                                 |
-| `ior`                                 | dielectric index of refraction (reflectance at normal incidence)            |
+| `transmission`                        | light passing through the non-metallic part of the surface (0–1, default 0) |
+| `ior`                                 | index of refraction for reflections and transmitted light (1–3)              |
 | `iridescence`, `iridescenceThickness` | thin-film interference (oil slick, anodised, holographic)                   |
 | `flakes`, `flakeScale`                | sparkling metallic flakes                                                   |
 | `brushed`, `brushDirection`           | brushed streaks: `circular`, `radial`, `horizontal`, `vertical`             |
 | `emissive`                            | self-illumination of the base colour                                        |
 
-**Presets:** `gold`, `rose-gold`, `white-gold`, `matte-gold`, `brushed-gold`, `silver`, `brushed-silver`, `platinum`, `chrome`, `copper`, `bronze`, `brass`, `titanium`, `gunmetal`, `black-chrome`, `enamel`, `matte-enamel`, `candy`, `glitter`, `pearl`, `holographic`, `onyx`, `obsidian`. They're exported as `materials` if you want to build on them.
+**Presets:** `gold`, `rose-gold`, `white-gold`, `matte-gold`, `brushed-gold`, `silver`, `brushed-silver`, `platinum`, `chrome`, `copper`, `bronze`, `brass`, `titanium`, `gunmetal`, `black-chrome`, `enamel`, `matte-enamel`, `candy`, `glitter`, `pearl`, `glass`, `holographic`, `onyx`, `obsidian`. They're exported as `materials` if you want to build on them.
+
+#### Glass
+
+Use `metal: 'glass'` for a solid icon or `enamel: 'glass'` for stained glass
+in the SVG fill colours. This example pairs a tinted backplate with raised
+silver artwork.
+
+```ts
+const badge = new Badgecraft(host, {
+  svg, frame: 'circle', metal: 'silver',
+  base: { preset: 'glass', color: '#8edcff', transmission: 0.9 },
+})
+```
+
+`color` is the colour of light passing through the thickest, raised parts.
+Thinner areas are paler, and white is clear. Glass defaults to full transmission, 1.52 IOR and
+0.03 roughness. Try `roughness: 0.7` for a frosted finish. Turn the badge over to see the
+artwork in reverse through the glass. Opaque metal details stay solid.
+
+Glass shows off volume, so thin plates and wires look flat in it. For a solid
+piece in the SVG's own colours, sculpt the whole artwork and make it thick.
+
+```ts
+const badge = new Badgecraft(host, {
+  svg, mode: 'embossed', rim: 0, outline: 0, fillHoles: false,
+  metal: { preset: 'glass', useSvgColor: true },
+  relief: { depth: 0.1, thickness: 0.07, floor: 0.2, profile: 'pillow', bevel: 0.08, edge: 0.045, ao: 0, smoothing: 1 },
+})
+```
+
+The `pillow` profile inflates fills and strokes alike, without a crease down the
+middle. SVG colours are read as tints: black becomes smoky glass that still lets
+light through, and white becomes milk glass.
+
+Most icons use a single black or white ink, which gives glass no colour to
+show. Tint them yourself with `metal: { preset: 'glass', color: '#4a7dff' }`, or
+put white glass on a tinted plate:
+
+```ts
+const badge = new Badgecraft(host, {
+  svg, frame: 'circle', mode: 'embossed', rim: 0, outline: 0, fillHoles: false,
+  metal: { preset: 'glass', transmission: 0.3, roughness: 0.15 },
+  base: { preset: 'glass', color: '#4a7dff' },
+  relief: { depth: 0.1, thickness: 0.07, floor: 0.6, profile: 'pillow', bevel: 0.08, edge: 0.05, ao: 0, smoothing: 1 },
+})
+```
+
+Studio's **Solid glass** button picks between these recipes from your artwork and
+frame, and picks again when you change either.
+
+Saturated colours, gradients and rounded shapes work best. For cut facets, use
+`profile: 'chamfer'` with `smoothing: 1`.
+
+In Studio, pick Glass in any material slot and expand **Materials** to set
+its tint, transmission and frosting. Reset the enamel tint to recover the
+original SVG colours. Use the **Transparency grid** to check the result on
+light or dark backgrounds. The grid stays out of the export.
+
+Bevels refract the lighting environment. Page content shows through flat areas
+without distortion or blur. A canvas pixel has a single alpha value, so
+strongly tinted glass adds some of its own colour rather than filtering the page
+channel by channel. Transparent PNG and WebP exports preserve the glass effect.
 
 ### Relief
 
@@ -266,7 +329,7 @@ relief: {
   depth: 0.05,         // max relief height (fraction of badge); wires are shaped as round tubes up to this
   thickness: 0.03,     // back plate thickness
   floor: 0.3,          // backplate height relative to wire tops
-  profile: 'round',    // wire cross-section: 'round' | 'soft' | 'chamfer'
+  profile: 'round',    // cross-section: 'round' | 'soft' | 'chamfer' | 'pillow'
   bevel: 0.02,         // bevel width of raised (embossed) shapes
   edge: 0.014,         // rounding of the outer edge
   enamelLevel: 0.16,   // how full the enamel pools are

@@ -6,6 +6,10 @@ export const artworks = [
   { id: 'apple', title: 'Apple', url: './logos/apple.svg' },
   { id: 'meta', title: 'Meta', url: './logos/meta.svg' },
   { id: 'atlassian', title: 'Atlassian', url: './logos/atlassian.svg' },
+  { id: 'bloom', title: 'Bloom', url: './glass/bloom.svg' },
+  { id: 'heart', title: 'Heart', url: './glass/heart.svg' },
+  { id: 'star', title: 'Star', url: './glass/star.svg' },
+  { id: 'drop', title: 'Drop', url: './glass/drop.svg' },
 ] as const
 
 export type ArtworkId = (typeof artworks)[number]['id']
@@ -23,7 +27,7 @@ export function recipeArtwork(sampleId: string): ArtworkId {
 let library: Promise<ArtworkLibrary> | undefined
 
 /**
- * Every sample is tiny (about 3 KB together), so the Studio fetches them once
+ * Every sample is tiny (about 5 KB together), so the Studio fetches them once
  * up front and then switches artwork synchronously. A failed file is left out
  * rather than failing the page: imported artwork still works.
  */

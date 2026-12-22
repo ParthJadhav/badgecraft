@@ -1,5 +1,65 @@
 # Rendering quality verification
 
+## 2026-12-13 raised stroke and fill seams
+
+At a stroke crossing a raised fill, Chrome can round the two antialiased
+coverage channels to a total of 254 even on a solid surface. The distance
+transform sees every partially covered pixel as a boundary. A one-level
+rounding error can therefore dent the relief several pixels away.
+
+The SVG preparer now paints both raised roles into the spare blue channel of
+`slotsB`. This preserves their combined coverage through compositing, including
+real cutouts. It costs no additional raster pass and removes one temporary
+float buffer (16 MiB at 2048²). Short strokes with too few width samples use
+the requested relief depth. Generated rims retain their existing profile.
+
+### Reproduce the comparison
+
+Use a verified pre-change snapshot from the [performance workflow](performance.md)
+and a fresh output directory. Optional SVG paths extend the four built-in
+fixtures. The first supplied file gets an additional 2048 px run.
+
+```sh
+pnpm build:worker
+pnpm perf:baseline verify artifacts/baselines/compass-relief
+node scripts/relief-benchmark.mjs artifacts/relief-recheck artifacts/baselines/compass-relief \
+  videos/true-north/assets/compass.svg videos/true-north/assets/luna.svg \
+  videos/true-north/assets/tide.svg videos/true-north/assets/camellia.svg \
+  videos/true-north/assets/summit.svg
+```
+
+The benchmark independently rasterizes the baseline role pass with both raised
+paints set to red. It counts pixels where a solid reference became partial
+(false edge) or a partial reference became solid (lost edge). The four stress
+fixtures exercise overprinting, rotated SVG reuse, narrow slits and fine wire.
+Together with five film SVGs at 256, 512 and 1024 px and the 2048 px compass,
+this gives 28 cases. Counts refer to mask pixels, not visible dents.
+
+| Coverage method | False edges | Lost edges | All differing pixels |
+| --- | ---: | ---: | ---: |
+| Sum of role channels | 19,182 | 0 | 19,365 |
+| Round sums of 254 up to 255 | 76 | 4,905 | 5,164 |
+| Combined mask | 0 | 0 | 0 |
+
+On Chrome 159.0.8154.58 with ANGLE Metal on Apple M5 Pro, two warmups
+preceded six alternating pairs per case. Median paired bake time changed
+by −1.0% across 168 pairs. The 2048 px compass medians were 1052.9 and
+1055.7 ms. These timings exclude SVG preparation, readback and rendering.
+In the separate browser profile, paired median time to ready changed by
+−2.0% for one badge, +8.1% for the gallery, −3.7% for 57 badges and +2.1%
+for the large gallery. The mixed results do not establish a startup speedup.
+All 108 gallery images and all 18 synthetic bake output hashes stayed identical.
+
+Raw local reports are under `artifacts/compass-relief/` in
+`tricky/report.json`, `profile/report.json`, `cpu/report.json` and
+`retained-quality/report.json`. Compare `original/compass-2048-front.png`
+and `retained/compass-2048-front.png` for the intentional change.
+Source SHA-256 values were
+`f3cdcd25d39df1ad545d74d017766a2ba211942b33b7b3d58767d31b417f5b0e`
+(baseline) and
+`3762c0d765590ede2fdb0ee9fe431449644f94e1e586ee02afd9a83e82f02bc5`
+(candidate).
+
 ## 2026-10-04 second-pass regression check
 
 The retained CPU changes preserve all 216 Chrome captures byte-for-byte: the

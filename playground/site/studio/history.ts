@@ -1,5 +1,5 @@
 import type { ArtworkLibrary } from '../shared/artwork'
-import { defaultState, validateSvg, type StudioState } from './model'
+import { defaultState, refitSolidGlass, validateSvg, type StudioState } from './model'
 
 const LIMIT = 80
 /** Consecutive edits of one control within this window undo as a single step. */
@@ -47,7 +47,8 @@ export function historyReducer(library: ArtworkLibrary) {
   return (history: History, action: HistoryAction): History => {
     switch (action.type) {
       case 'edit': {
-        const present = { ...history.present, ...action.patch }
+        const edited = { ...history.present, ...action.patch }
+        const present = refitSolidGlass(history.present, artworkSource(history.present, library), edited, artworkSource(edited, library))
         const coalesce = action.key === history.lastKey && action.at - history.lastAt < COALESCE_MS
         const past = coalesce ? history.past : [...history.past, history.present].slice(-LIMIT)
         return { ...settle(history, present, library), past, future: [], lastKey: action.key, lastAt: action.at }

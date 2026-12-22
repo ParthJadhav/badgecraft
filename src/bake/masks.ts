@@ -4,9 +4,9 @@
  * `bake.ts` reads them, so both follow this table.
  */
 export const maskPasses = {
-  roles: ['wire', 'raised', 'inset'],
+  roles: ['wire', 'painted', 'inset'],
   slotsA: ['flat', 'accent', 'base'],
-  slotsB: ['metal', 'enamel'],
+  slotsB: ['metal', 'enamel', 'elevated'],
 } as const
 
 export type MaskPass = keyof typeof maskPasses
