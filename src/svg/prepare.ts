@@ -103,8 +103,9 @@ function readViewBox(svg: Element): Box | null {
   const w = svg.getAttribute('width')
   const h = svg.getAttribute('height')
   if (w && h && !w.includes('%') && !h.includes('%')) {
-    const pw = parseFloat(w)
-    const ph = parseFloat(h)
+    // Resolved to user units: "50mm" is about 189 of them, not 50.
+    const pw = (svg as SVGSVGElement).width.baseVal.value
+    const ph = (svg as SVGSVGElement).height.baseVal.value
     if (pw > 0 && ph > 0) return [0, 0, pw, ph]
   }
   return null
@@ -116,12 +117,16 @@ function hrefOf(el: Element): string | null {
 
 /** Replace <use> with real copies so every instance can be styled independently. */
 function inlineUses(root: Element): void {
+  // Copies keep their ids so "#id" CSS still matches them. Look targets up
+  // before the first copy exists, or a later <use> would resolve to a copy.
+  const targets = new Map<string, Element>()
+  for (const el of root.querySelectorAll('[id]')) if (!targets.has(el.id)) targets.set(el.id, el)
   for (let pass = 0; pass < 4; pass++) {
     const uses = [...root.getElementsByTagNameNS(SVG_NS, 'use')].filter((u) => !u.closest(NON_RENDERED))
     if (uses.length === 0) return
     for (const use of uses) {
       const href = hrefOf(use)
-      const target = href?.startsWith('#') ? [...root.querySelectorAll('[id]')].find((el) => el.id === href.slice(1)) : null
+      const target = href?.startsWith('#') ? targets.get(href.slice(1)) : null
       if (!target || target.contains(use)) {
         use.remove()
         continue
@@ -138,34 +143,113 @@ function inlineUses(root: Element): void {
       group.setAttribute('transform', transform)
       if (target.localName === 'symbol') {
         const inner = doc.createElementNS(SVG_NS, 'svg')
+        // The symbol's own presentation (fill, stroke, class, style) is inherited by its children.
+        for (const attr of [...target.attributes]) {
+          if (!/^(x|y|width|height|refX|refY)$/.test(attr.name)) inner.setAttribute(attr.name, attr.value)
+        }
         inner.setAttribute('width', use.getAttribute('width') ?? target.getAttribute('width') ?? '100%')
         inner.setAttribute('height', use.getAttribute('height') ?? target.getAttribute('height') ?? '100%')
-        for (const name of ['viewBox', 'preserveAspectRatio']) {
-          const v = target.getAttribute(name)
-          if (v) inner.setAttribute(name, v)
-        }
         inner.setAttribute('overflow', 'visible')
         for (const child of [...target.childNodes]) inner.appendChild(child.cloneNode(true))
         group.appendChild(inner)
       } else {
-        const copy = target.cloneNode(true) as Element
-        copy.removeAttribute('id')
-        group.appendChild(copy)
+        group.appendChild(target.cloneNode(true))
       }
       use.replaceWith(group)
     }
   }
 }
 
-function composeFrame(user: Element, userBox: Box, frame: ResolvedFrame): Element {
+/**
+ * Artwork colours are often custom properties on :root. Classification runs in
+ * a shadow tree, where :root matches nothing, so let it match the artwork too.
+ */
+function scopeRootRules(root: Element): void {
+  root.setAttribute('data-mb-root', '')
+  for (const style of root.querySelectorAll('style')) {
+    if (style.textContent?.includes(':root')) {
+      // Only in selectors, where a "{" comes next: url(#:root) must stay as it is.
+      style.textContent = style.textContent.replace(/:root\b(?=[^;{}]*\{)/g, ':is(:root,[data-mb-root])')
+    }
+  }
+}
+
+/**
+ * Give an element we add styles the artwork's own stylesheet can't change:
+ * its "svg" and "path" rules match our wrapper and backplate as well.
+ */
+function pinStyles(el: Element, styles: Record<string, string>): void {
+  for (const [name, value] of Object.entries(styles)) (el as SVGElement).style.setProperty(name, value, 'important')
+}
+
+const PINNED_SHAPE = {
+  display: 'inline',
+  visibility: 'visible',
+  opacity: '1',
+  'fill-opacity': '1',
+  'stroke-opacity': '1',
+  'stroke-dasharray': 'none',
+  'clip-path': 'none',
+  mask: 'none',
+}
+
+/** The document root that holds the nested artwork. */
+function createOuter(doc: Document, color: string): Element {
+  const outer = doc.createElementNS(SVG_NS, 'svg')
+  pinStyles(outer, { all: 'initial', color })
+  return outer
+}
+
+const ROOT_PRESENTATION = [
+  'display', 'visibility', 'opacity', 'color', 'transform',
+  'fill', 'fill-opacity', 'stroke', 'stroke-opacity', 'stroke-width',
+]
+
+function readPresentation(el: Element): Record<string, string> {
+  const computed = getComputedStyle(el)
+  return Object.fromEntries(ROOT_PRESENTATION.map((name) => [name, computed.getPropertyValue(name)]))
+}
+
+/**
+ * Rules for nested SVGs, like "svg > svg", start matching the artwork's root
+ * once it is nested. Undo what they changed, and only that: pinning a value
+ * that still holds would turn an inherited currentColor into a fixed color.
+ */
+function restorePresentation(el: Element, before: Record<string, string>): void {
+  const after = readPresentation(el)
+  pinStyles(el, Object.fromEntries(Object.entries(before).filter(([name, value]) => after[name] !== value)))
+}
+
+/** Move the artwork into a nested <svg> that keeps its own coordinate system. */
+function nestArtwork(user: Element, userBox: Box, [x, y, width, height]: Box): Element {
+  const inner = user.ownerDocument.createElementNS(SVG_NS, 'svg')
+  for (const attr of [...user.attributes]) {
+    if (/^(xmlns(:.*)?|width|height|x|y|viewBox|preserveAspectRatio|version|baseProfile)$/.test(attr.name)) continue
+    inner.setAttribute(attr.name, attr.value)
+  }
+  // Set as styles too: a page-sized "width: 1em" on the artwork's root would
+  // otherwise win over the attributes and shrink the nested viewport.
+  for (const [name, value] of Object.entries({ x, y, width, height })) {
+    inner.setAttribute(name, String(value))
+    pinStyles(inner, { [name]: `${value}px` })
+  }
+  pinStyles(inner, { overflow: 'visible' })
+  inner.setAttribute('viewBox', userBox.join(' '))
+  inner.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+  while (user.firstChild) inner.appendChild(user.firstChild)
+  return inner
+}
+
+function composeFrame(user: Element, userBox: Box, frame: ResolvedFrame, color: string): Element {
   const doc = user.ownerDocument
-  const root = doc.createElementNS(SVG_NS, 'svg')
+  const root = createOuter(doc, color)
   root.setAttribute('viewBox', '0 0 100 100')
   const d = frame.path
 
   const plate = doc.createElementNS(SVG_NS, 'path')
   plate.setAttribute('d', d)
   plate.setAttribute('fill', '#000')
+  pinStyles(plate, { ...PINNED_SHAPE, fill: '#000', stroke: 'none' })
   plate.setAttribute('data-relief', 'flat')
   plate.setAttribute('data-material', frame.material)
   plate.setAttribute('data-mb-frame', '')
@@ -180,6 +264,13 @@ function composeFrame(user: Element, userBox: Box, frame: ResolvedFrame): Elemen
     ring.setAttribute('stroke', '#fff')
     ring.setAttribute('stroke-width', String(width / s))
     ring.setAttribute('stroke-linejoin', 'round')
+    pinStyles(ring, {
+      ...PINNED_SHAPE,
+      fill: 'none',
+      stroke: '#fff',
+      'stroke-width': `${width / s}px`,
+      'stroke-linejoin': 'round',
+    })
     ring.setAttribute('transform', `translate(50 50) scale(${s}) translate(-50 -50)`)
     ring.setAttribute('data-material', 'metal')
     ring.setAttribute('data-mb-frame', '')
@@ -187,19 +278,7 @@ function composeFrame(user: Element, userBox: Box, frame: ResolvedFrame): Elemen
   }
 
   const pad = frame.padding * 100
-  const inner = doc.createElementNS(SVG_NS, 'svg')
-  for (const attr of [...user.attributes]) {
-    if (/^(xmlns(:.*)?|width|height|x|y|viewBox|preserveAspectRatio|version|baseProfile)$/.test(attr.name)) continue
-    inner.setAttribute(attr.name, attr.value)
-  }
-  inner.setAttribute('x', String(pad))
-  inner.setAttribute('y', String(pad))
-  inner.setAttribute('width', String(100 - 2 * pad))
-  inner.setAttribute('height', String(100 - 2 * pad))
-  inner.setAttribute('viewBox', userBox.join(' '))
-  inner.setAttribute('preserveAspectRatio', 'xMidYMid meet')
-  inner.setAttribute('overflow', 'visible')
-  while (user.firstChild) inner.appendChild(user.firstChild)
+  const inner = nestArtwork(user, userBox, [pad, pad, 100 - 2 * pad, 100 - 2 * pad])
   root.appendChild(inner)
   return root
 }
@@ -327,6 +406,7 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
 
   try {
     inlineUses(root)
+    scopeRootRules(root)
     shadow.appendChild(root)
     let box = readViewBox(root)
     if (!box) {
@@ -334,12 +414,22 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
       box = bb && bb.width > 0 && bb.height > 0 ? [bb.x, bb.y, bb.width, bb.height] : [0, 0, 100, 100]
     }
 
+    const presentation = readPresentation(root)
     if (options.frame) {
-      const framed = composeFrame(root, box, options.frame)
+      const framed = composeFrame(root, box, options.frame, options.color)
       root.replaceWith(framed)
       root = framed
       box = [0, 0, 100, 100]
+    } else {
+      // The padded square below becomes the outer viewBox. Percentages in the
+      // artwork must keep resolving against the artwork's own box.
+      const outer = createOuter(document, options.color)
+      outer.appendChild(nestArtwork(root, box, box))
+      root.replaceWith(outer)
+      root = outer
     }
+    // The nested artwork is the last thing either branch adds.
+    if (root.lastElementChild) restorePresentation(root.lastElementChild, presentation)
 
     const all = [...root.querySelectorAll('*')].filter((el) => !el.closest(NON_RENDERED))
     const hiddenCache = new Map<Element, boolean>()
@@ -425,10 +515,10 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
     root.setAttribute('viewBox', `${bx + bw / 2 - side / 2} ${by + bh / 2 - side / 2} ${side} ${side}`)
     root.setAttribute('width', String(size))
     root.setAttribute('height', String(size))
+    pinStyles(root, { width: `${size}px`, height: `${size}px` })
     root.setAttribute('preserveAspectRatio', 'xMidYMid meet')
     root.removeAttribute('x')
     root.removeAttribute('y')
-    if (!root.getAttribute('color')) root.setAttribute('color', options.color)
 
     const outlinePx = outline * size
     return {

@@ -515,7 +515,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
 
   private applyInteractionStyle(): void {
     const mode = this.resolved.render.locked ? 'none' : this.resolved.render.interaction
-    this.canvas.style.touchAction = mode === 'drag' ? 'none' : 'pan-y'
+    // Only dragging uses touch. Otherwise a swipe that starts on the badge scrolls the page or carousel.
+    this.canvas.style.touchAction = mode === 'drag' ? 'none' : 'auto'
     this.canvas.style.cursor = mode === 'drag' ? 'grab' : ''
   }
 
