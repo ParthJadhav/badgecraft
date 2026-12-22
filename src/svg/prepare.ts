@@ -168,7 +168,8 @@ function scopeRootRules(root: Element): void {
   root.setAttribute('data-mb-root', '')
   for (const style of root.querySelectorAll('style')) {
     if (style.textContent?.includes(':root')) {
-      style.textContent = style.textContent.replace(/:root\b/g, ':is(:root,[data-mb-root])')
+      // Only in selectors, where a "{" comes next: url(#:root) must stay as it is.
+      style.textContent = style.textContent.replace(/:root\b(?=[^;{}]*\{)/g, ':is(:root,[data-mb-root])')
     }
   }
 }
@@ -199,9 +200,17 @@ function createOuter(doc: Document, color: string): Element {
   return outer
 }
 
+const ROOT_PRESENTATION = [
+  'display', 'visibility', 'opacity', 'color', 'transform',
+  'fill', 'fill-opacity', 'stroke', 'stroke-opacity', 'stroke-width',
+]
+
 /** Move the artwork into a nested <svg> that keeps its own coordinate system. */
 function nestArtwork(user: Element, userBox: Box, [x, y, width, height]: Box): Element {
   const inner = user.ownerDocument.createElementNS(SVG_NS, 'svg')
+  // Rules for nested SVGs, like "svg > svg", start matching here. Keep the root as it was styled.
+  const computed = getComputedStyle(user)
+  const presentation = Object.fromEntries(ROOT_PRESENTATION.map((name) => [name, computed.getPropertyValue(name)]))
   for (const attr of [...user.attributes]) {
     if (/^(xmlns(:.*)?|width|height|x|y|viewBox|preserveAspectRatio|version|baseProfile)$/.test(attr.name)) continue
     inner.setAttribute(attr.name, attr.value)
@@ -212,7 +221,7 @@ function nestArtwork(user: Element, userBox: Box, [x, y, width, height]: Box): E
     inner.setAttribute(name, String(value))
     pinStyles(inner, { [name]: `${value}px` })
   }
-  pinStyles(inner, { overflow: 'visible' })
+  pinStyles(inner, { ...presentation, overflow: 'visible' })
   inner.setAttribute('viewBox', userBox.join(' '))
   inner.setAttribute('preserveAspectRatio', 'xMidYMid meet')
   while (user.firstChild) inner.appendChild(user.firstChild)

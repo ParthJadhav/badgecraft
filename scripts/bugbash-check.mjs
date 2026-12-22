@@ -108,6 +108,14 @@ try {
         '<svg class="logo" viewBox="0 0 20 20"><style>svg{display:none;width:1em;opacity:.5}svg.logo{display:block;opacity:1}</style><rect width="20" height="20" fill="#e33"/></svg>',
         '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#e33"/></svg>',
       ],
+      'nested SVG rules in the artwork stylesheet': [
+        '<svg viewBox="0 0 20 20"><style>svg > svg, svg svg{display:none;fill:#36c}</style><rect width="20" height="20"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#000"/></svg>',
+      ],
+      'an id that looks like :root': [
+        '<svg viewBox="0 0 20 20"><style>:root{--b:#36c}rect{fill:url(#:root)}</style><linearGradient id=":root"><stop stop-color="#e33"/><stop offset="1" stop-color="var(--b)"/></linearGradient><rect width="20" height="20"/></svg>',
+        '<svg viewBox="0 0 20 20"><linearGradient id="g"><stop stop-color="#e33"/><stop offset="1" stop-color="#36c"/></linearGradient><rect width="20" height="20" fill="url(#g)"/></svg>',
+      ],
       'path rules in the artwork stylesheet': [
         '<svg viewBox="0 0 20 20"><style>path{fill:none;stroke:#e33;stroke-width:2;opacity:.9}</style><path d="M4 4H16V16H4Z"/></svg>',
         '<svg viewBox="0 0 20 20"><path d="M4 4H16V16H4Z" fill="none" stroke="#e33" stroke-width="2" opacity=".9"/></svg>',
