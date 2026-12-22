@@ -173,6 +173,32 @@ function scopeRootRules(root: Element): void {
   }
 }
 
+/**
+ * Give an element we add styles the artwork's own stylesheet can't change:
+ * its "svg" and "path" rules match our wrapper and backplate as well.
+ */
+function pinStyles(el: Element, styles: Record<string, string>): void {
+  for (const [name, value] of Object.entries(styles)) (el as SVGElement).style.setProperty(name, value, 'important')
+}
+
+const PINNED_SHAPE = {
+  display: 'inline',
+  visibility: 'visible',
+  opacity: '1',
+  'fill-opacity': '1',
+  'stroke-opacity': '1',
+  'stroke-dasharray': 'none',
+  'clip-path': 'none',
+  mask: 'none',
+}
+
+/** The document root that holds the nested artwork. */
+function createOuter(doc: Document, color: string): Element {
+  const outer = doc.createElementNS(SVG_NS, 'svg')
+  pinStyles(outer, { all: 'initial', color })
+  return outer
+}
+
 /** Move the artwork into a nested <svg> that keeps its own coordinate system. */
 function nestArtwork(user: Element, userBox: Box, [x, y, width, height]: Box): Element {
   const inner = user.ownerDocument.createElementNS(SVG_NS, 'svg')
@@ -184,24 +210,25 @@ function nestArtwork(user: Element, userBox: Box, [x, y, width, height]: Box): E
   // otherwise win over the attributes and shrink the nested viewport.
   for (const [name, value] of Object.entries({ x, y, width, height })) {
     inner.setAttribute(name, String(value))
-    ;(inner as SVGSVGElement).style.setProperty(name, `${value}px`, 'important')
+    pinStyles(inner, { [name]: `${value}px` })
   }
-  ;(inner as SVGSVGElement).style.setProperty('overflow', 'visible', 'important')
+  pinStyles(inner, { overflow: 'visible' })
   inner.setAttribute('viewBox', userBox.join(' '))
   inner.setAttribute('preserveAspectRatio', 'xMidYMid meet')
   while (user.firstChild) inner.appendChild(user.firstChild)
   return inner
 }
 
-function composeFrame(user: Element, userBox: Box, frame: ResolvedFrame): Element {
+function composeFrame(user: Element, userBox: Box, frame: ResolvedFrame, color: string): Element {
   const doc = user.ownerDocument
-  const root = doc.createElementNS(SVG_NS, 'svg')
+  const root = createOuter(doc, color)
   root.setAttribute('viewBox', '0 0 100 100')
   const d = frame.path
 
   const plate = doc.createElementNS(SVG_NS, 'path')
   plate.setAttribute('d', d)
   plate.setAttribute('fill', '#000')
+  pinStyles(plate, { ...PINNED_SHAPE, fill: '#000', stroke: 'none' })
   plate.setAttribute('data-relief', 'flat')
   plate.setAttribute('data-material', frame.material)
   plate.setAttribute('data-mb-frame', '')
@@ -216,6 +243,13 @@ function composeFrame(user: Element, userBox: Box, frame: ResolvedFrame): Elemen
     ring.setAttribute('stroke', '#fff')
     ring.setAttribute('stroke-width', String(width / s))
     ring.setAttribute('stroke-linejoin', 'round')
+    pinStyles(ring, {
+      ...PINNED_SHAPE,
+      fill: 'none',
+      stroke: '#fff',
+      'stroke-width': `${width / s}px`,
+      'stroke-linejoin': 'round',
+    })
     ring.setAttribute('transform', `translate(50 50) scale(${s}) translate(-50 -50)`)
     ring.setAttribute('data-material', 'metal')
     ring.setAttribute('data-mb-frame', '')
@@ -360,14 +394,14 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
     }
 
     if (options.frame) {
-      const framed = composeFrame(root, box, options.frame)
+      const framed = composeFrame(root, box, options.frame, options.color)
       root.replaceWith(framed)
       root = framed
       box = [0, 0, 100, 100]
     } else {
       // The padded square below becomes the outer viewBox. Percentages in the
       // artwork must keep resolving against the artwork's own box.
-      const outer = document.createElementNS(SVG_NS, 'svg')
+      const outer = createOuter(document, options.color)
       outer.appendChild(nestArtwork(root, box, box))
       root.replaceWith(outer)
       root = outer
@@ -457,10 +491,10 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
     root.setAttribute('viewBox', `${bx + bw / 2 - side / 2} ${by + bh / 2 - side / 2} ${side} ${side}`)
     root.setAttribute('width', String(size))
     root.setAttribute('height', String(size))
+    pinStyles(root, { width: `${size}px`, height: `${size}px` })
     root.setAttribute('preserveAspectRatio', 'xMidYMid meet')
     root.removeAttribute('x')
     root.removeAttribute('y')
-    if (!root.getAttribute('color')) root.setAttribute('color', options.color)
 
     const outlinePx = outline * size
     return {

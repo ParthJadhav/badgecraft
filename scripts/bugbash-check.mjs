@@ -77,7 +77,7 @@ try {
       ctx.drawImage(image, 0, 0, size, size)
       return ctx.getImageData(0, 0, size, size).data
     }
-    const frame = { path: 'M0 0H100V100H0Z', material: 'metal', innerRing: 0, padding: .1 }
+    const frame = { path: 'M0 0H100V100H0Z', material: 'metal', innerRing: .02, padding: .1 }
     const outline = 'fill="none" stroke="#fff" stroke-width="2"'
     const pairs = {
       'symbol presentation': [
@@ -103,6 +103,14 @@ try {
       'custom properties on :root': [
         '<svg viewBox="0 0 20 20"><style>:root{--a:#e33;--b:#3c6}</style><rect width="10" height="20" fill="var(--a)"/><rect x="10" width="10" height="20" fill="var(--b)"/></svg>',
         '<svg viewBox="0 0 20 20"><rect width="10" height="20" fill="#e33"/><rect x="10" width="10" height="20" fill="#3c6"/></svg>',
+      ],
+      'root rules in the artwork stylesheet': [
+        '<svg class="logo" viewBox="0 0 20 20"><style>svg{display:none;width:1em;opacity:.5}svg.logo{display:block;opacity:1}</style><rect width="20" height="20" fill="#e33"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#e33"/></svg>',
+      ],
+      'path rules in the artwork stylesheet': [
+        '<svg viewBox="0 0 20 20"><style>path{fill:none;stroke:#e33;stroke-width:2;opacity:.9}</style><path d="M4 4H16V16H4Z"/></svg>',
+        '<svg viewBox="0 0 20 20"><path d="M4 4H16V16H4Z" fill="none" stroke="#e33" stroke-width="2" opacity=".9"/></svg>',
       ],
       'physical units without a viewBox': [
         '<svg width="25.4mm" height="1in"><rect width="96" height="96" fill="#36c"/><circle cx="48" cy="48" r="30" fill="#e33"/></svg>',
