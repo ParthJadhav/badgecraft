@@ -106,6 +106,7 @@ export function resolveOptions(o: BadgeOptions): Resolved {
       color: o.color ?? defaults.color,
       frame: resolveFrame(o.frame),
       outline: o.outline === undefined || o.outline === 'auto' ? 'auto' : finiteOr(o.outline, 0, 0, 0.3),
+      strokeColors: resolveMaterial(o.metal, 'metal').useSvgColor,
     },
     params: {
       depth: finiteOr(r.depth, defaults.relief.depth, 0.001, 0.5),

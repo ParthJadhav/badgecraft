@@ -31,7 +31,7 @@ const hash = out => createHash('sha256')
 function instrumentBake(contents) {
   const markers = [
     ['  const union =', 'channels'], ['  const sd = signedDistance(', 'silhouette'],
-    ['  if (rimPx > 0.5)', 'silhouetteDistance'], ['  const up =', 'rim'],
+    ['  if (rimPx > 0.5)', 'silhouetteDistance'], ['  let hasInset =', 'rim'],
     ['  const dIn =', 'raisedDistance'], ['  const wLocal =', 'enamelDistanceAndBlur'],
     ['  const ridge:', 'wireWidthsAndBlur'], ['  let h: Float32Array', 'median'],
     ['  const scale = size / 512', 'heights'], ['  const near = fastBlur(', 'smoothHeight'],

@@ -142,7 +142,15 @@ export function Disclosure({ title, summary, children, defaultOpen = false }: { 
   )
 }
 
-export function ColorField({ name, label, hint, value, onChange }: { name: string; label: string; hint?: string; value: string; onChange: (value: string) => void }) {
+export function ColorField({ name, label, hint, value, valueLabel, onChange, reset }: {
+  name: string
+  label: string
+  hint?: string
+  value: string
+  valueLabel?: string
+  onChange: (value: string) => void
+  reset?: { label: string; disabled: boolean; onClick: () => void }
+}) {
   const id = useId()
   return (
     <div className="switch-row">
@@ -151,8 +159,13 @@ export function ColorField({ name, label, hint, value, onChange }: { name: strin
         {hint && <span className="range-hint">{hint}</span>}
       </label>
       <span className="color-field">
-        <code>{value}</code>
+        <code>{valueLabel ?? value}</code>
         <input id={id} type="color" name={name} value={value} onChange={(event) => onChange(event.currentTarget.value)} />
+        {reset && (
+          <button type="button" className="range-reset" onClick={reset.onClick} disabled={reset.disabled} aria-label={reset.label} title={reset.label}>
+            <ResetIcon width={13} height={13} />
+          </button>
+        )}
       </span>
     </div>
   )

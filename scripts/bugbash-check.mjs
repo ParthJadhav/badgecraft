@@ -65,6 +65,26 @@ try {
     const svg = '<svg viewBox="0 0 10 10"><defs><linearGradient id="a"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="10" height="10" fill="url(#a)"/></svg>'
     return prepareSvg(svg, { mode:'auto', color:'#fff', frame:null, outline:'auto', autoOutline:.012 }, 64).mode === 'cloisonne'
   })
+  await check('crossing wires stay solid on raised fills and preserve actual cutouts', async () => {
+    const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
+    const { rasterizeSvg } = await import(srcBase + 'svg/rasterize.ts')
+    const { maskChannel } = await import(srcBase + 'bake/masks.ts')
+    const svg = `<svg viewBox="0 0 100 100">
+      <rect width="100" height="100" data-relief="raised" data-material="base"/>
+      <path d="M10 12L90 74Q60 95 12 48Z" stroke="red" stroke-width="3.7" fill="none" data-material="accent"/>
+      <rect x="49" y="30" width="2" height="40" data-relief="inset" data-material="metal"/>
+    </svg>`
+    const size = 256
+    const passes = prepareSvg(svg, { mode: 'auto', color: '#fff', frame: null, outline: 0 }, size)
+    const bytes = await rasterizeSvg(passes.slotsB, size, '#000')
+    const channel = maskChannel('slotsB', 'elevated')
+    for (let y = 16; y < 240; y++) for (let x = 16; x < 240; x++) {
+      const value = bytes[(y * size + x) * 4 + channel]
+      if ((x < 124 || x > 131) && value !== 255) return false
+      if (x === 128 && y > 86 && y < 170 && value !== 0) return false
+    }
+    return true
+  })
   // Each pair must prepare to the same picture: the first is artwork as exported, the second its plain equivalent.
   await check('SVG structure and units match their plain equivalents', async () => {
     const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')

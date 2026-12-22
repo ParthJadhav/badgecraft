@@ -1,10 +1,11 @@
-import { defaults, framePaths, type FrameShape, type MaterialPreset } from 'badgecraft'
+import { defaults, framePaths, type FrameShape, type MaterialPreset, type MaterialSlot } from 'badgecraft'
 import { useId, useMemo, useRef } from 'react'
 import { artworks, type ArtworkId, type ArtworkLibrary } from '../shared/artwork'
 import { accentChoices, baseChoices, enamelChoices, environmentChoices, environmentSwatch, frameChoices, label, metalChoices, swatch, withCurrent } from '../shared/finishes'
 import { PasteIcon, UploadIcon } from '../shared/icons'
 import { ColorField, Disclosure, Range, Segmented, Swatches, Switch } from './controls'
-import { choosePreset, effectiveValue, isCustomized, labeledChoices, presetKeys, ranges, type PresetKey, type RangeField, type StudioState } from './model'
+import { artworkSource } from './history'
+import { choosePreset, effectiveValue, frostRange, isCustomized, labeledChoices, presetKeys, ranges, solidGlassPatch, type PresetKey, type RangeField, type StudioState } from './model'
 
 export type Edit = (patch: Partial<StudioState>, key: string) => void
 
@@ -24,8 +25,8 @@ export function Inspector({ state, library, error, edit, onFile }: InspectorProp
         <ArtworkPicker state={state} library={library} error={error} edit={edit} onFile={onFile} />
       </section>
       <section className="step" aria-labelledby="step-finish">
-        <StepHeading id="step-finish" index={2} title="Finish" detail="Choose the metals and the frame." />
-        <FinishControls state={state} edit={edit} />
+        <StepHeading id="step-finish" index={2} title="Finish" detail="Choose the materials and frame." />
+        <FinishControls state={state} library={library} edit={edit} />
       </section>
       <section className="step step-advanced" aria-labelledby="step-refine">
         <StepHeading id="step-refine" index={3} title="Fine-tune" detail="Optional. Every change is live and undoable." />
@@ -124,10 +125,17 @@ const frameIcon = (shape: FrameShape | 'none') =>
 const materialChoices = (names: MaterialPreset[]) => names.map((name) => ({ value: name, label: label(name), swatch: swatch(name) }))
 const customNote = <span className="control-note"> · customized</span>
 
-function FinishControls({ state, edit }: { state: StudioState; edit: Edit }) {
+function FinishControls({ state, library, edit }: Pick<InspectorProps, 'state' | 'library' | 'edit'>) {
   const baseColor = String(effectiveValue(state, 'baseColor'))
   return (
     <div className="stack">
+      <button type="button" className="btn look-glass" onClick={() => edit(solidGlassPatch(state, artworkSource(state, library)), 'solid-glass')}>
+        <span className="swatch-chip" style={{ background: swatch('glass') }} aria-hidden="true" />
+        <span>
+          Solid glass
+          <span className="range-hint">Thick, rounded glass, tinted to suit your artwork</span>
+        </span>
+      </button>
       <Swatches name="metal" label="Metal" value={state.metal} choices={materialChoices(withCurrent(metalChoices, state.metal))} onChange={(preset) => edit(choosePreset('metal', preset), 'metal')} note={isCustomized(state, 'metal') ? customNote : null} />
       <Swatches name="enamel" label="Enamel" value={state.enamel} choices={materialChoices(withCurrent(enamelChoices, state.enamel))} onChange={(preset) => edit(choosePreset('enamel', preset), 'enamel')} note={isCustomized(state, 'enamel') ? customNote : null} />
       <div className="base-row">
@@ -161,7 +169,7 @@ function FinishControls({ state, edit }: { state: StudioState; edit: Edit }) {
   )
 }
 
-function PresetRange({ field, state, edit }: { field: RangeField & { key: PresetKey; slot: 'metal' | 'enamel' }; state: StudioState; edit: Edit }) {
+function PresetRange({ field, state, edit }: { field: RangeField & { key: PresetKey; slot: keyof typeof presetKeys }; state: StudioState; edit: Edit }) {
   return (
     <Range
       field={field}
@@ -177,21 +185,60 @@ function PlainRange({ field, state, edit, disabled }: { field: RangeField; state
   return <Range field={field} value={Number(state[field.key])} disabled={disabled} onChange={(value) => edit({ [field.key]: value }, field.key)} />
 }
 
+const glassTintLabel = { metal: 'Rim and detail tint', enamel: 'Fill tint', base: 'Backplate tint', accent: 'Accent tint' }
+
+function GlassControls({ slot, state, edit }: { slot: MaterialSlot; state: StudioState; edit: Edit }) {
+  const colorKey = `${slot}Color` as const
+  const tint = state[colorKey]
+  // Raised parts can use the SVG's colours once the whole artwork is sculpted.
+  const canUseSvg = slot === 'enamel' || (slot === 'metal' && state.mode === 'embossed')
+  const svgColours = tint === null && (slot === 'enamel' || (slot === 'metal' && state.metalUseSvgColor === true))
+  return (
+    <>
+      <ColorField
+        name={`${slot}Tint`}
+        label={glassTintLabel[slot]}
+        valueLabel={svgColours ? 'SVG' : undefined}
+        value={String(effectiveValue(state, colorKey))}
+        onChange={(color) => edit({ [colorKey]: color, ...(slot === 'metal' && { metalUseSvgColor: null }) }, colorKey)}
+        reset={{
+          label: canUseSvg ? 'Restore SVG fill colours' : `Restore ${slot} glass tint`,
+          disabled: canUseSvg ? svgColours : tint === null,
+          onClick: () => edit({ [colorKey]: null, ...(slot === 'metal' && { metalUseSvgColor: canUseSvg || null }) }, `${colorKey}-reset`),
+        }}
+      />
+      <PresetRange field={ranges[`${slot}Transmission`]} state={state} edit={edit} />
+      <PresetRange field={{ ...ranges[`${slot}Roughness`], ...frostRange }} state={state} edit={edit} />
+    </>
+  )
+}
+
 function MaterialDetails({ state, edit }: { state: StudioState; edit: Edit }) {
-  const customized = [...presetKeys.metal, ...presetKeys.enamel].filter((key) => state[key] !== null).length
+  const customized = Object.values(presetKeys).flat().filter((key) => state[key] !== null).length
   return (
     <Disclosure title="Materials" summary={customized ? `${customized} customized` : `${label(state.metal)} · ${label(state.enamel)}`}>
       <ColorField name="color" label="Icon colour" hint="Fills parts of the SVG that use currentColor" value={state.color} onChange={(color) => edit({ color }, 'color')} />
-      <h3 className="group-title">{label(state.metal)} metal</h3>
-      <PresetRange field={ranges.metalRoughness} state={state} edit={edit} />
+      <h3 className="group-title">{label(state.metal)} · rim and raised details</h3>
+      {state.metal === 'glass'
+        ? <GlassControls slot="metal" state={state} edit={edit} />
+        : <PresetRange field={ranges.metalRoughness} state={state} edit={edit} />}
       <PresetRange field={ranges.metalBrushed} state={state} edit={edit} />
       <PresetRange field={ranges.metalIridescence} state={state} edit={edit} />
-      <h3 className="group-title">{label(state.enamel)} enamel</h3>
-      <PresetRange field={ranges.enamelRoughness} state={state} edit={edit} />
+      <h3 className="group-title">{label(state.enamel)} · coloured fills</h3>
+      {state.enamel === 'glass'
+        ? <GlassControls slot="enamel" state={state} edit={edit} />
+        : <PresetRange field={ranges.enamelRoughness} state={state} edit={edit} />}
       <PresetRange field={ranges.enamelClearcoat} state={state} edit={edit} />
       <PresetRange field={ranges.enamelMetalness} state={state} edit={edit} />
       <PresetRange field={ranges.enamelFlakes} state={state} edit={edit} />
-      <Swatches name="accent" label="Accent parts" value={state.accent} choices={materialChoices(withCurrent(accentChoices, state.accent))} onChange={(accent) => edit({ accent }, 'accent')} />
+      {state.base === 'glass' && (
+        <>
+          <h3 className="group-title">Glass · backplate</h3>
+          <GlassControls slot="base" state={state} edit={edit} />
+        </>
+      )}
+      <Swatches name="accent" label="Accent parts" value={state.accent} choices={materialChoices(withCurrent(accentChoices, state.accent))} onChange={(preset) => edit(choosePreset('accent', preset), 'accent')} />
+      {state.accent === 'glass' && <GlassControls slot="accent" state={state} edit={edit} />}
       <p className="range-hint">Accent applies to SVG parts marked <code>data-material="accent"</code>.</p>
     </Disclosure>
   )

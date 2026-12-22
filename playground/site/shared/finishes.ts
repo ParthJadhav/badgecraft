@@ -6,10 +6,10 @@ const words: Partial<Record<string, string>> = { 'black-chrome': 'Black chrome',
 /** `rose-gold` → `Rose gold`. */
 export const label = (name: string) => words[name] ?? (name.charAt(0).toUpperCase() + name.slice(1)).replace(/-/g, ' ')
 
-export const metalChoices: MaterialPreset[] = ['gold', 'rose-gold', 'white-gold', 'silver', 'platinum', 'chrome', 'copper', 'bronze', 'brass', 'titanium', 'gunmetal', 'black-chrome', 'matte-gold', 'brushed-gold', 'brushed-silver']
-export const enamelChoices: MaterialPreset[] = ['enamel', 'matte-enamel', 'candy', 'glitter', 'pearl', 'holographic']
-export const baseChoices: MaterialPreset[] = ['onyx', 'obsidian', 'gunmetal', 'enamel', 'pearl', 'silver', 'gold']
-export const accentChoices: MaterialPreset[] = ['silver', 'gold', 'rose-gold', 'candy', 'enamel', 'chrome', 'black-chrome']
+export const metalChoices: MaterialPreset[] = ['gold', 'rose-gold', 'white-gold', 'silver', 'platinum', 'chrome', 'copper', 'bronze', 'brass', 'titanium', 'gunmetal', 'black-chrome', 'matte-gold', 'brushed-gold', 'brushed-silver', 'glass']
+export const enamelChoices: MaterialPreset[] = ['enamel', 'matte-enamel', 'candy', 'glitter', 'pearl', 'holographic', 'glass']
+export const baseChoices: MaterialPreset[] = ['onyx', 'obsidian', 'gunmetal', 'enamel', 'pearl', 'silver', 'gold', 'glass']
+export const accentChoices: MaterialPreset[] = ['silver', 'gold', 'rose-gold', 'candy', 'enamel', 'chrome', 'black-chrome', 'glass']
 
 /** Keep a restored, off-list value visible and selected. */
 export const withCurrent = (choices: MaterialPreset[], current: MaterialPreset) => (choices.includes(current) ? choices : [...choices, current])
@@ -21,6 +21,7 @@ export function swatch(name: MaterialPreset): string {
   const material = materials[name]
   const tint = material.color ?? '#ffffff'
   if (name === 'holographic') return 'conic-gradient(from 45deg, #f9d6ff, #bfe8ff, #d9ffd6, #fff3c4, #ffd1dc, #f9d6ff)'
+  if (name === 'glass') return 'radial-gradient(ellipse at 30% 22%, #fff 3%, transparent 26%), radial-gradient(circle at 50% 50%, #ffffff14 50%, #eef1f5 63%, #6c7077 68%, #fff 72%), linear-gradient(145deg, #c9cdd3, #4b4f57 54%, #dfe3e8)'
   if (name === 'pearl') return 'radial-gradient(circle at 32% 28%, #ffffff, #f4eee6 40%, #d9d0e6 75%, #bfc9dc)'
   if (material.useSvgColor) {
     const sheen = material.flakes ? 'radial-gradient(circle at 30% 30%, #fff8 0 1px, transparent 2px) 0 0/6px 6px, ' : ''

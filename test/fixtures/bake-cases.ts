@@ -6,9 +6,8 @@ export function embossedBadge(size: number): BakeInput {
   const input = ringBadge(size)
   for (let i = 0; i < size * size; i++) {
     const at = i * 4
-    input.roles[at + 1] = Math.max(input.roles[at], input.roles[at + 2])
     input.roles[at] = input.roles[at + 2] = 0
-    input.slotsB[at] = Math.max(input.slotsB[at], input.slotsB[at + 1])
+    input.slotsB[at] = input.slotsB[at + 2] = Math.max(input.slotsB[at], input.slotsB[at + 1])
     input.slotsB[at + 1] = 0
   }
   input.params = { ...params }
@@ -32,8 +31,9 @@ export function sparseBadge(size: number): BakeInput {
         const outer = Math.max(0, Math.min(1, size * 0.12 + 0.5 - distance))
         const inner = Math.max(0, Math.min(1, size * 0.085 + 0.5 - distance))
         if (outer <= 0) continue
-        roles[at] = slotsB[at] = Math.round((outer - inner) * 255)
+        roles[at] = slotsB[at] = slotsB[at + 2] = Math.round((outer - inner) * 255)
         roles[at + 2] = slotsB[at + 1] = Math.round(inner * 255)
+        roles[at + 1] = Math.round(outer * 255)
         albedo[at] = shape === 0 ? 235 : 40
         albedo[at + 1] = shape === 1 ? 220 : 45
         albedo[at + 2] = shape === 2 ? 230 : 65

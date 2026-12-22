@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bake, fillHoles, profileCurve } from '../src/bake/bake'
 import { edt2d, edt2dNearest, INF, insideDistance, signedDistance } from '../src/bake/edt'
+import { embossedBadge } from './fixtures/bake-cases'
 import { params, ringBadge } from './fixtures/bake-input'
 import { fastBlur, gaussianBlur } from '../src/bake/filters'
 
@@ -166,6 +167,25 @@ describe('bake', () => {
     expect(out.weights[i + 1]).toBe(255)
     const w = Math.round(c + size * 0.32)
     expect(out.weights[(c * size + w) * 4]).toBe(255)
+  })
+
+  it('keeps a solid raised surface across rounded stroke/fill seams without sealing a real slit', () => {
+    const input = embossedBadge(size)
+    input.params = { ...input.params, rim: 0, smoothing: 0, fillHoles: false }
+    const centre = size / 2
+    const offset = (centre * size + centre) * 4
+    // A stroke over an opaque raised fill. The separate role channels lost
+    // one level of coverage in compositing, but their union is opaque.
+    input.roles.set([127, 255, 0], offset)
+    const solid = bake(input)
+    expect(solid.surface[offset]).toBe(1)
+    expect(solid.surface[offset + 3]).toBeGreaterThan(20)
+
+    // This time with a genuine gap in the combined masks.
+    input.roles[offset + 1] = input.slotsB[offset + 2] = 254
+    const slit = bake(input)
+    expect(slit.surface[offset]).toBeLessThan(0.95)
+    expect(slit.surface[offset + 3]).toBeLessThan(1)
   })
 
   it('adds a metal rim along the silhouette', () => {

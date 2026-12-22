@@ -1,6 +1,6 @@
 {
   "name": "badgecraft",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Interactive 3D badges from any SVG, in metal, enamel, glitter, pearl and more, for React, Vue, Web Components and JavaScript, with a web Studio and image export CLI.",
   "keywords": [
     "badge",

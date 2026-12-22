@@ -46,6 +46,8 @@ export interface PrepareOptions {
   frame: ResolvedFrame | null
   /** Wire width around filled shapes as a fraction of the badge, or 'auto'. */
   outline: number | 'auto'
+  /** Keep the paint of metal strokes, for metal that takes its colour from the SVG. */
+  strokeColors?: boolean
 }
 
 export interface PreparedSvg {
@@ -305,7 +307,16 @@ type PassKind = MaskPass | 'albedo'
 
 function passColor(kind: MaskPass, g: Geom): string {
   const names: readonly string[] = maskPasses[kind]
-  const on = (channel: number) => (names[channel] === g.role || names[channel] === g.slot ? 'ff' : '00')
+  // Paint both raised roles into a single channel. At their shared edge,
+  // independently antialiased wire and fill bytes can add up to 254, not 255.
+  const on = (channel: number) => {
+    const name = names[channel]
+    // Likewise every shape paints the silhouette, which keeps artwork on a plate
+    // from cutting hairline gaps into it.
+    if (name === 'painted') return 'ff'
+    if (name === 'elevated') return g.role === 'wire' || g.role === 'raised' ? 'ff' : '00'
+    return name === g.role || name === g.slot ? 'ff' : '00'
+  }
   return `#${on(0)}${on(1)}${on(2)}`
 }
 
@@ -314,6 +325,7 @@ function buildPass(
   infos: ElementInfo[],
   kind: PassKind,
   outlinePx: number,
+  strokeColors = false,
 ): string {
   const clone = root.cloneNode(true) as Element
   const doc = clone.ownerDocument
@@ -341,7 +353,7 @@ function buildPass(
       css += 'filter:none !important;mix-blend-mode:normal !important;'
       if (info.shape) {
         if (!info.fill && !info.image) css += 'fill:none !important;'
-        if (!info.stroke || info.stroke.slot === 'metal') css += 'stroke:none !important;'
+        if (!info.stroke || (info.stroke.slot === 'metal' && !strokeColors)) css += 'stroke:none !important;'
         if (info.image && !info.fill) css += 'display:none !important;'
       }
       el.setAttribute('style', css)
@@ -525,7 +537,7 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
       roles: buildPass(root, infos, 'roles', outlinePx),
       slotsA: buildPass(root, infos, 'slotsA', outlinePx),
       slotsB: buildPass(root, infos, 'slotsB', outlinePx),
-      albedo: buildPass(root, infos, 'albedo', outlinePx),
+      albedo: buildPass(root, infos, 'albedo', outlinePx, options.strokeColors),
       mode,
       outline,
     }

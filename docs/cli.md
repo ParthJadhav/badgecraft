@@ -78,7 +78,10 @@ badgecraft icon.svg -o badge.jpg --background '#17191e' --yaw=-18 --pitch=-10
 # Pipe SVG in, pipe PNG out (diagnostics go to stderr)
 cat icon.svg | badgecraft - --output - > badge.png
 
-# Discover all 23 materials or view all options
+# Glass backplate with a raised silver icon
+badgecraft icon.svg -o glass.png --metal silver --frame circle --base glass
+
+# Discover all 24 materials or view all options
 badgecraft --list-presets
 badgecraft --help
 ```

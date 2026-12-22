@@ -9,6 +9,7 @@
  */
 
 import { edt2dNearest, INF, insideDistance, signedDistance } from './edt'
+import { inflate } from './inflate'
 import { fastBlur, gaussianBlur, maskedBlur, sampleBilinear } from './filters'
 import { maskChannel, type MaskPass, type maskPasses } from './masks'
 import type { ProfileShape } from '../types'
@@ -63,8 +64,11 @@ export interface BakeOutput {
 /** Wires are shaped like tubes: height above the floor ≈ this × half-width. */
 const TUBE_ASPECT = 0.6
 
+/** Shape of a pillow's foot: 0.5 meets the floor vertically, 1 meets it at a slope. */
+const PILLOW_FOOT = 0.6
+
 /** Wire cross-sections, as `profileCurve` kinds. */
-export const profileKinds = { round: 0, soft: 1, chamfer: 2 } as const satisfies Record<ProfileShape, number>
+export const profileKinds = { round: 0, soft: 1, chamfer: 2, pillow: 3 } as const satisfies Record<ProfileShape, number>
 
 export function profileCurve(t: number, kind: number): number {
   if (t <= 0) return 0
@@ -188,6 +192,7 @@ export function bake(input: BakeInput): BakeOutput {
   const { size, params } = input
   const n = size * size
   const kind = params.profile
+  const pillow = kind === profileKinds.pillow
   const rimPx = params.rim * size
   const bevelPx = Math.max(1, params.bevel * size)
   const edgePx = Math.max(1, params.edge * size)
@@ -195,7 +200,9 @@ export function bake(input: BakeInput): BakeOutput {
   const floor = params.floor
 
   const wire = mask(input, 'roles', 'wire')
-  const raisedF = mask(input, 'roles', 'raised')
+  // The distance transform treats every partial pixel as an edge. Use the
+  // rasterized union, never the sum of independently rounded role channels.
+  const up = mask(input, 'slotsB', 'elevated')
   const inset = mask(input, 'roles', 'inset')
   const flat = mask(input, 'slotsA', 'flat')
   const accent = mask(input, 'slotsA', 'accent')
@@ -203,8 +210,9 @@ export function bake(input: BakeInput): BakeOutput {
   const metal = mask(input, 'slotsB', 'metal')
   const enamel = mask(input, 'slotsB', 'enamel')
 
-  const union = new Float32Array(n)
-  for (let i = 0; i < n; i++) union[i] = Math.min(1, wire[i] + raisedF[i] + inset[i] + flat[i])
+  const union = mask(input, 'roles', 'painted')
+  let hasStroke = false
+  for (let i = 0; i < n && !hasStroke; i++) hasStroke = wire[i] > 0
   const silhouette = params.fillHoles ? fillHoles(union, size) : union
   const backplate = new Float32Array(n)
   for (let i = 0; i < n; i++) backplate[i] = Math.max(0, silhouette[i] - union[i])
@@ -219,7 +227,8 @@ export function bake(input: BakeInput): BakeOutput {
       if (band <= 0) continue
       const keep = 1 - band
       wire[i] = Math.max(wire[i], band)
-      raisedF[i] *= keep
+      // A rim overlapping an existing wire must not count its coverage twice.
+      up[i] = Math.max(up[i], band)
       inset[i] *= keep
       flat[i] *= keep
       backplate[i] *= keep
@@ -230,13 +239,26 @@ export function bake(input: BakeInput): BakeOutput {
     }
   }
 
-  const up = new Float32Array(n)
+  if (pillow) {
+    // The outer edge of both faces is rounded by this distance. Bend it into the
+    // membrane's profile so narrow shapes round over without a central crease.
+    const rounded = inflate(silhouette, size, edgePx / 2)
+    for (let i = 0; i < n; i++) {
+      if (sd[i] <= 0) continue
+      const inner = edgePx * (1 - Math.sqrt(Math.max(0, 1 - rounded[i])))
+      const t = Math.min(1, sd[i] / 3)
+      sd[i] += (Math.min(inner, sd[i]) - sd[i]) * t * t * (3 - 2 * t)
+    }
+  }
+
   let hasInset = false
   for (let i = 0; i < n; i++) {
-    up[i] = Math.min(1, wire[i] + raisedF[i])
-    if (!hasInset && inset[i] > 0) hasInset = true
+    if (inset[i] > 0) {
+      hasInset = true
+      break
+    }
   }
-  const dUp = insideDistance(up, size, size, size * 0.16)
+  const dUp = pillow ? inflate(up, size, bevelPx) : insideDistance(up, size, size, size * 0.16)
   // Smooth the pool distance so domes don't crease along the medial axis.
   // Embossed artwork has no enamel pools. The full transform and masked blurs
   // would produce precisely zeros; avoid that work without changing any maps.
@@ -246,18 +268,21 @@ export function bake(input: BakeInput): BakeOutput {
   // The estimated medial radius is a slowly varying property of the wire.
   // Filter it at a consistent object-space scale so raster-sized fluctuations
   // do not turn smooth circular wires into rippled metal highlights.
-  const wLocal = maskedBlur(localHalfWidth(dUp, up, wire, size, bevelPx), up, size, size, 3 * size / 512)
+  const wLocal = pillow ? dUp : maskedBlur(localHalfWidth(dUp, up, wire, size, bevelPx), up, size, size, 3 * size / 512)
 
   // Typical wire half-width sets the relief scale so wires come out round, not wall-like.
   const ridge: number[] = []
   for (let i = 0; i < n; i++) {
-    if (wire[i] > 0.5 && dUp[i] > 0.75 * wLocal[i] && wLocal[i] > 0.5) ridge.push(wLocal[i])
+    if (!pillow && wire[i] > 0.5 && dUp[i] > 0.75 * wLocal[i] && wLocal[i] > 0.5) ridge.push(wLocal[i])
   }
   const wMedian = ridge.length > 8 ? upperMedian(ridge) : 0
   const tubeScale = wMedian > 0 ? (TUBE_ASPECT * wMedian) / size / Math.max(0.05, 1 - floor) : Infinity
   const heightScale = Math.max(params.depth * 0.2, Math.min(params.depth, tubeScale))
+  // A pillow already rises less where it is narrow, so it uses the full depth.
   // Wires thinner than typical are proportionally lower, so every wire stays round.
-  const tubeRef = wMedian > 0 ? (heightScale * size * Math.max(0.05, 1 - floor)) / TUBE_ASPECT : Infinity
+  // A short stroke may not supply enough ridge samples. Use the requested
+  // depth in that case, but keep a rim-only embossed plate's recessed trim.
+  const tubeRef = wMedian > 0 || hasStroke ? (heightScale * size * Math.max(0.05, 1 - floor)) / TUBE_ASPECT : Infinity
 
   let h: Float32Array = new Float32Array(n)
   let covered = 0
@@ -275,7 +300,9 @@ export function bake(input: BakeInput): BakeOutput {
       continue
     }
     let acc = cf * body
-    if (cu > 0) {
+    if (cu > 0 && pillow) {
+      acc += cu * (body + (1 - body) * Math.pow(dUp[i], PILLOW_FOOT))
+    } else if (cu > 0) {
       const wf = Math.min(1, wire[i] / Math.max(cu, 1e-4))
       const wl = Math.max(0.75, wLocal[i])
       const wEff = Math.max(0.75, wf * wl + (1 - wf) * Math.min(bevelPx, wl))

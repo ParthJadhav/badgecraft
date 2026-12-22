@@ -1,6 +1,6 @@
-import { defaults, resolveMaterial, type BadgeMode, type BadgeOptions, type EnvironmentPreset, type IdleAnimation, type Interaction, type ToneMapping, type FrameShape, type Material as MaterialSpec, type MaterialPreset, type ProfileShape } from 'badgecraft'
+import { defaults, resolveMaterial, type BadgeMode, type BadgeOptions, type EnvironmentPreset, type IdleAnimation, type Interaction, type ToneMapping, type FrameShape, type Material as MaterialSpec, type MaterialPreset, type MaterialSlot, type ProfileShape } from 'badgecraft'
 import { CDN_ELEMENT, INSTALL } from '../shared/install'
-import { samples } from '../shared/samples'
+import { samples, solidGlass } from '../shared/samples'
 import { isArtworkId, recipeArtwork, type ArtworkId } from '../shared/artwork'
 import { environmentChoices, frameChoices, presetNames } from '../shared/finishes'
 
@@ -22,17 +22,28 @@ export interface StudioState {
   /** Value of `currentColor` in the artwork. */
   color: string
   metal: MaterialPreset
+  metalColor: string | null
+  /** Take the raised parts' colour from the SVG instead of the preset. */
+  metalUseSvgColor: boolean | null
+  metalTransmission: number | null
   metalRoughness: number | null
   metalBrushed: number | null
   metalIridescence: number | null
   enamel: MaterialPreset
+  enamelColor: string | null
+  enamelTransmission: number | null
   enamelRoughness: number | null
   enamelClearcoat: number | null
   enamelMetalness: number | null
   enamelFlakes: number | null
   base: MaterialPreset
+  baseRoughness: number | null
+  baseTransmission: number | null
   baseColor: string | null
   accent: MaterialPreset
+  accentTransmission: number | null
+  accentRoughness: number | null
+  accentColor: string | null
   depth: number
   rim: number
   /** Metal wires around filled shapes; `null` follows the library's automatic choice. */
@@ -65,12 +76,13 @@ export interface StudioState {
 
 export type NumberKey = { [K in keyof StudioState]: StudioState[K] extends number | null ? K : never }[keyof StudioState]
 /** Material properties that follow their preset until the user overrides them. */
-export type PresetKey = 'metalRoughness' | 'metalBrushed' | 'metalIridescence' | 'enamelRoughness' | 'enamelClearcoat' | 'enamelMetalness' | 'enamelFlakes' | 'baseColor'
-export const presetKeys: Record<'metal' | 'enamel' | 'base', PresetKey[]> = {
-  metal: ['metalRoughness', 'metalBrushed', 'metalIridescence'],
-  enamel: ['enamelRoughness', 'enamelClearcoat', 'enamelMetalness', 'enamelFlakes'],
-  base: ['baseColor'],
-}
+export const presetKeys = {
+  metal: ['metalColor', 'metalUseSvgColor', 'metalTransmission', 'metalRoughness', 'metalBrushed', 'metalIridescence'],
+  enamel: ['enamelColor', 'enamelTransmission', 'enamelRoughness', 'enamelClearcoat', 'enamelMetalness', 'enamelFlakes'],
+  base: ['baseColor', 'baseTransmission', 'baseRoughness'],
+  accent: ['accentColor', 'accentTransmission', 'accentRoughness'],
+} as const
+export type PresetKey = (typeof presetKeys)[keyof typeof presetKeys][number]
 
 export interface RangeField {
   key: NumberKey
@@ -80,7 +92,7 @@ export interface RangeField {
   max: number
   step: number
   /** Present for preset-derived values that can be restored individually. */
-  slot?: 'metal' | 'enamel'
+  slot?: keyof typeof presetKeys
   /** Multiply stored values by this factor for numeric entry in the displayed units. */
   displayScale?: number
   format?: (value: number) => string
@@ -91,7 +103,17 @@ const percent = (value: number) => `${Math.round(value * 100)}%`
 const share = (value: number) => `${(value * 100).toFixed(1).replace(/\.0$/, '')}%`
 const degrees = (value: number) => `${Math.round(value)}°`
 
+const transmissionRange = { label: 'Transmission', hint: 'How much light passes through the glass', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent }
+
+export const frostRange = { label: 'Frosting', hint: 'Clear to frosted glass', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent }
+
 export const ranges = {
+  accentTransmission: { key: 'accentTransmission', slot: 'accent', ...transmissionRange },
+  accentRoughness: { key: 'accentRoughness', slot: 'accent', ...frostRange },
+  baseRoughness: { key: 'baseRoughness', slot: 'base', ...frostRange },
+  baseTransmission: { key: 'baseTransmission', slot: 'base', ...transmissionRange },
+  enamelTransmission: { key: 'enamelTransmission', slot: 'enamel', ...transmissionRange },
+  metalTransmission: { key: 'metalTransmission', slot: 'metal', ...transmissionRange },
   framePadding: { key: 'framePadding', label: 'Artwork inset', hint: 'Gap between the artwork and the frame edge', min: 0, max: 0.45, step: 0.01, displayScale: 100, format: percent },
   innerRing: { key: 'innerRing', label: 'Inner ring', hint: 'A second line inside the frame', min: 0, max: 0.05, step: 0.002, displayScale: 100 / 0.05, format: (v) => (v ? percent(v / 0.05) : 'Off') },
   metalRoughness: { key: 'metalRoughness', slot: 'metal', label: 'Satin', hint: 'Mirror polish to soft satin', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
@@ -104,11 +126,11 @@ export const ranges = {
   depth: { key: 'depth', label: 'Depth', hint: 'How far the metal stands out', min: 0.01, max: 0.12, step: 0.005, displayScale: 100 / 0.12, format: (v) => percent(v / 0.12) },
   rim: { key: 'rim', label: 'Rim width', hint: 'Metal border around the whole silhouette', min: 0, max: 0.08, step: 0.002, displayScale: 100 / 0.08, format: (v) => percent(v / 0.08) },
   outline: { key: 'outline', label: 'Wire width', hint: 'Metal wires between colours. Auto adds them to multi-colour art without strokes.', min: 0, max: 0.04, step: 0.001, displayScale: 100, format: share },
-  bevel: { key: 'bevel', label: 'Bevel width', hint: 'Slope along the edges of raised shapes', min: 0.002, max: 0.08, step: 0.002, displayScale: 100, format: share },
+  bevel: { key: 'bevel', label: 'Bevel width', hint: 'Slope along the edges of raised shapes', min: 0.002, max: 0.16, step: 0.002, displayScale: 100, format: share },
   edge: { key: 'edge', label: 'Edge rounding', hint: 'Softness of the outer edge', min: 0.002, max: 0.05, step: 0.001, displayScale: 100, format: share },
   enamelLevel: { key: 'enamelLevel', label: 'Enamel fill', hint: 'How full the colour pools are', min: 0, max: 1, step: 0.01, displayScale: 100, format: percent },
   domeWidth: { key: 'domeWidth', label: 'Dome spread', hint: 'How far enamel curves up from the walls', min: 0.005, max: 0.15, step: 0.005, displayScale: 100, format: share },
-  smoothing: { key: 'smoothing', label: 'Smoothing', hint: 'Softens small details in the relief', min: 0, max: 4, step: 0.1, format: (v) => v.toFixed(1) },
+  smoothing: { key: 'smoothing', label: 'Smoothing', hint: 'Softens small details in the relief', min: 0, max: 8, step: 0.1, format: (v) => v.toFixed(1) },
   floor: { key: 'floor', label: 'Recess', hint: 'Height of the areas between wires', min: 0, max: 0.8, step: 0.02, displayScale: 100 / 0.8, format: (v) => percent(v / 0.8) },
   enamelDome: { key: 'enamelDome', label: 'Enamel dome', hint: 'Pillowy colour fields', min: -0.3, max: 0.4, step: 0.01, displayScale: 100, format: (v) => (v * 100).toFixed(0) },
   thickness: { key: 'thickness', label: 'Edge thickness', hint: 'Side wall of the badge', min: 0, max: 0.08, step: 0.002, displayScale: 100 / 0.08, format: (v) => percent(v / 0.08) },
@@ -130,9 +152,10 @@ const { relief, pose } = defaults
 const INITIAL: StudioState = {
   artwork: 'google', custom: '', customName: '', mode: defaults.mode, frame: 'none', innerRing: 0, framePadding: LIBRARY_FRAME_PADDING,
   color: defaults.color,
-  metal: 'gold', metalRoughness: null, metalBrushed: null, metalIridescence: null,
-  enamel: 'enamel', enamelRoughness: null, enamelClearcoat: null, enamelMetalness: null, enamelFlakes: null,
-  base: 'onyx', baseColor: null, accent: 'silver',
+  metal: 'gold', metalColor: null, metalUseSvgColor: null, metalTransmission: null, metalRoughness: null, metalBrushed: null, metalIridescence: null,
+  enamel: 'enamel', enamelColor: null, enamelTransmission: null, enamelRoughness: null, enamelClearcoat: null, enamelMetalness: null, enamelFlakes: null,
+  base: 'onyx', baseTransmission: null, baseColor: null, baseRoughness: null,
+  accent: 'silver', accentColor: null, accentTransmission: null, accentRoughness: null,
   depth: relief.depth, rim: defaults.rim, outline: null, fillHoles: defaults.fillHoles, floor: relief.floor, enamelDome: relief.enamelDome,
   thickness: relief.thickness, profile: relief.profile, bevel: relief.bevel, edge: relief.edge, enamelLevel: relief.enamelLevel,
   domeWidth: relief.domeWidth, smoothing: relief.smoothing, ao: relief.ao,
@@ -141,15 +164,67 @@ const INITIAL: StudioState = {
   locked: false, lockedColor: defaults.lockedColor,
 }
 
+const slots = ['metal', 'enamel', 'base', 'accent'] as const
+
+/** The Studio settings for a recipe's materials and relief. */
+function recipePatch(options: Omit<BadgeOptions, 'svg'>): Partial<StudioState> {
+  const patch: Record<string, unknown> = { ...options.relief }
+  for (const slot of slots) {
+    const material = options[slot]
+    if (!material) continue
+    const { preset, ...overrides } = typeof material === 'string' ? { preset: material } : material
+    if (preset) Object.assign(patch, choosePreset(slot, preset))
+    for (const [key, value] of Object.entries(overrides)) patch[slot + key[0].toUpperCase() + key.slice(1)] = value
+  }
+  for (const key of ['mode', 'rim', 'outline', 'fillHoles'] as const) if (options[key] !== undefined) patch[key] = options[key]
+  return patch as Partial<StudioState>
+}
+
+const GLASS_TINT = '#4a7dff'
+
+/** Whether artwork is drawn in one black, grey or white ink, as most icons are. */
+export function isSingleInk(source: string, currentColor: string): boolean {
+  if (/<image[\s/>]/i.test(source)) return false
+  const inks = new Set<string>()
+  for (const [, paint] of source.matchAll(/(?:fill|stroke|stop-color)\s*(?:=\s*["']|:)\s*([^"';}]+)/gi)) {
+    const ink = paint.trim().toLowerCase().replace(/^currentcolor$/, currentColor.toLowerCase())
+    if (/^(none|transparent|inherit|url\()/.test(ink)) continue
+    inks.add(ink.replace(/^black$/, '#000').replace(/^white$/, '#fff').replace(/^#([\da-f])([\da-f])([\da-f])$/, '#$1$1$2$2$3$3'))
+  }
+  // Unpainted shapes are black.
+  if (inks.size === 0) return true
+  const channels = [...inks][0].match(/^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/)?.slice(1).map((value) => parseInt(value, 16))
+  return inks.size === 1 && !!channels && Math.max(...channels) - Math.min(...channels) < 24
+}
+
+/**
+ * Turn any artwork into one thick piece of glass, keeping its frame and pose.
+ * Colourful artwork tints the glass itself. A one-ink icon has no colour to
+ * give, so it becomes tinted glass, or white glass on a tinted plate.
+ */
+export function solidGlassPatch(state: Pick<StudioState, 'frame' | 'color'>, source: string): Partial<StudioState> {
+  const patch = recipePatch(solidGlass)
+  const single = isSingleInk(source, state.color)
+  if (state.frame === 'none') return single ? { ...patch, metalUseSvgColor: null, metalColor: GLASS_TINT } : patch
+  const plate = { ...patch, floor: 0.6, edge: 0.05 }
+  return single
+    ? { ...plate, metalUseSvgColor: null, metalTransmission: 0.3, metalRoughness: 0.15, baseColor: GLASS_TINT }
+    : { ...plate, baseRoughness: 0.3 }
+}
+
+/** After an edit, fit the solid glass look to the new artwork unless it was customised. */
+export function refitSolidGlass(before: StudioState, beforeSource: string, after: StudioState, source: string): StudioState {
+  if (before.frame === after.frame && before.color === after.color && beforeSource === source) return after
+  const worn = Object.entries(solidGlassPatch(before, beforeSource))
+  const kept = worn.every(([key, value]) => before[key as keyof StudioState] === value && after[key as keyof StudioState] === value)
+  return kept ? { ...after, ...solidGlassPatch(after, source) } : after
+}
+
 /** The Studio's starting state, or a gallery recipe such as `heart`. */
 export function defaultState(sampleId = 'google'): StudioState {
   const sample = samples.find((item) => item.id === sampleId) ?? samples[0]
-  const { metal, enamel, base, accent, locked, frame } = sample.options
-  const state: StudioState = { ...INITIAL, artwork: recipeArtwork(sample.id) }
-  if (typeof metal === 'string') state.metal = metal
-  if (typeof enamel === 'string') state.enamel = enamel
-  if (typeof base === 'string') state.base = base
-  if (typeof accent === 'string') state.accent = accent
+  const { locked, frame } = sample.options
+  const state: StudioState = { ...INITIAL, artwork: recipeArtwork(sample.id), ...recipePatch(sample.options) }
   if (typeof locked === 'boolean') state.locked = locked
   if (typeof frame === 'string') state.frame = frame
   else if (frame) {
@@ -167,7 +242,7 @@ type Labeled<T> = { value: T; label: string }
 /** The options of every text-labelled Studio choice, in display order. */
 export const labeledChoices = {
   mode: [{ value: 'auto', label: 'Auto' }, { value: 'cloisonne', label: 'Enamel & wire' }, { value: 'embossed', label: 'Solid metal' }],
-  profile: [{ value: 'round', label: 'Round' }, { value: 'soft', label: 'Soft' }, { value: 'chamfer', label: 'Chamfer' }],
+  profile: [{ value: 'round', label: 'Round' }, { value: 'soft', label: 'Soft' }, { value: 'chamfer', label: 'Chamfer' }, { value: 'pillow', label: 'Pillow' }],
   toneMapping: [{ value: 'neutral', label: 'Neutral' }, { value: 'agx', label: 'Filmic' }, { value: 'aces', label: 'Punchy' }, { value: 'none', label: 'Raw' }],
   interaction: [{ value: 'drag', label: 'Drag to rotate' }, { value: 'tilt', label: 'Tilt on hover' }, { value: 'none', label: 'Static' }],
   idle: [{ value: 'none', label: 'Still' }, { value: 'float', label: 'Float' }, { value: 'shine', label: 'Shine' }],
@@ -185,7 +260,7 @@ const choices: Partial<Record<keyof StudioState, readonly string[]>> = {
   idle: values(labeledChoices.idle),
 }
 const rangeByKey: Partial<Record<keyof StudioState, RangeField>> = ranges
-const colorKeys: Array<keyof StudioState> = ['baseColor', 'color', 'lockedColor']
+const colorKeys: Array<keyof StudioState> = ['metalColor', 'enamelColor', 'baseColor', 'accentColor', 'color', 'lockedColor']
 
 /** Accept only known, bounded values from a saved draft (current or v1). */
 export function restoreState(raw: unknown): StudioState {
@@ -201,7 +276,7 @@ export function restoreState(raw: unknown): StudioState {
     else if (options && typeof value === 'string' && options.includes(value)) next[key] = value
     else if (range && typeof value === 'number' && Number.isFinite(value)) next[key] = Math.max(range.min, Math.min(range.max, value))
     else if (colorKeys.includes(key) && typeof value === 'string' && /^#[\da-f]{6}$/i.test(value)) next[key] = value
-    else if (typeof INITIAL[key] === 'boolean' && typeof value === 'boolean') next[key] = value
+    else if ((typeof INITIAL[key] === 'boolean' || key === 'metalUseSvgColor') && typeof value === 'boolean') next[key] = value
     else if ((key === 'custom' || key === 'customName') && typeof value === 'string' && value.length <= MAX_SVG_BYTES) next[key] = value
   }
   // v1 drafts stored a gallery recipe id in `sample` rather than an artwork id.
@@ -216,20 +291,20 @@ export function readSavedDraft(storage: Storage): StudioState | null {
 }
 
 /** The value a preset-derived control shows when it has not been overridden. */
-export function effectiveValue(state: StudioState, key: PresetKey): number | string {
+export function effectiveValue(state: StudioState, key: PresetKey): number | string | boolean {
   const own = state[key]
   if (own !== null) return own
-  const slot = key.startsWith('metal') ? 'metal' : key.startsWith('enamel') ? 'enamel' : 'base'
+  const slot = key.split(/[A-Z]/, 1)[0] as MaterialSlot
   const property = key.slice(slot.length).replace(/^./, (letter) => letter.toLowerCase()) as keyof MaterialSpec
   return resolveMaterial(state[slot], slot)[property] as number | string
 }
 
 /** Choosing a new preset clears the overrides that belonged to the old one. */
-export function choosePreset(slot: 'metal' | 'enamel' | 'base', preset: MaterialPreset): Partial<StudioState> {
+export function choosePreset(slot: MaterialSlot, preset: MaterialPreset): Partial<StudioState> {
   return Object.fromEntries([[slot, preset], ...presetKeys[slot].map((key) => [key, null])]) as Partial<StudioState>
 }
 
-export function isCustomized(state: StudioState, slot: 'metal' | 'enamel'): boolean {
+export function isCustomized(state: StudioState, slot: MaterialSlot): boolean {
   return presetKeys[slot].some((key) => state[key] !== null)
 }
 
@@ -245,7 +320,7 @@ export function validateSvg(source: string): string | null {
 }
 
 type Material = Record<string, unknown>
-const material = (state: StudioState, slot: 'metal' | 'enamel' | 'base'): Material =>
+const material = (state: StudioState, slot: MaterialSlot): Material =>
   Object.fromEntries([
     ['preset', state[slot]],
     ...presetKeys[slot].filter((key) => state[key] !== null).map((key) => [key.slice(slot.length).replace(/^./, (letter) => letter.toLowerCase()), state[key]]),
@@ -266,7 +341,7 @@ export function currentOptions(state: StudioState): Omit<BadgeOptions, 'svg'> {
     metal: material(state, 'metal'),
     enamel: material(state, 'enamel'),
     base: material(state, 'base'),
-    accent: state.accent,
+    accent: material(state, 'accent'),
     rim: state.rim,
     outline: state.outline ?? 'auto',
     fillHoles: state.fillHoles,

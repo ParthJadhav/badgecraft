@@ -12,7 +12,7 @@ export async function exportBrowserAward(host: HTMLElement, svg: string) {
   const badge = createBadge(host, options)
   try {
     await badge.ready
-    badge.update({ metal: 'silver' })
+    badge.update({ metal: 'silver', enamel: { preset: 'glass', transmission: 0.85 } })
     badge.setOptions(options)
     badge.spin(1)
     badge.glint()

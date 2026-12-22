@@ -45,6 +45,7 @@ function useBadgeOptions(state: StudioState, library: ArtworkLibrary) {
 export function Stage({ state, library, dropActive, onRenderError }: StageProps) {
   const badge = useRef<BadgecraftRef>(null)
   const [light, setLight] = useState(false)
+  const [grid, setGrid] = useState(false)
   const options = useBadgeOptions(state, library)
   const name = state.artwork === 'custom' ? state.customName || 'Your SVG' : artworks.find((artwork) => artwork.id === state.artwork)?.title
   const hint = state.locked ? 'Locked badges stay still' : state.interaction === 'drag' ? 'Drag to rotate' : state.interaction === 'tilt' ? 'Hover to tilt' : 'Static badge'
@@ -54,12 +55,17 @@ export function Stage({ state, library, dropActive, onRenderError }: StageProps)
     <section className={light ? 'stage is-light' : 'stage'} aria-label="Preview">
       <div className="stage-top">
         <span className="stage-name">{name}</span>
-        <button type="button" className="btn btn-ghost stage-theme" aria-pressed={light} onClick={() => setLight(!light)}>
-          {light ? <MoonIcon /> : <SunIcon />}
-          <span>{light ? 'Dark' : 'Light'} backdrop</span>
-        </button>
+        <div className="stage-actions">
+          <button type="button" className="btn btn-ghost stage-grid" aria-label="Transparency grid" title="Transparency grid" aria-pressed={grid} onClick={() => setGrid(!grid)}>
+            <span aria-hidden="true" />
+          </button>
+          <button type="button" className="btn btn-ghost stage-theme" aria-label={light ? 'Dark backdrop' : 'Light backdrop'} onClick={() => setLight(!light)}>
+            {light ? <MoonIcon /> : <SunIcon />}
+            <span>{light ? 'Dark' : 'Light'} backdrop</span>
+          </button>
+        </div>
       </div>
-      <div className="stage-badge">
+      <div className={grid ? 'stage-badge has-grid' : 'stage-badge'}>
         <div className="stage-badge-frame">
         <Badgecraft
           ref={badge}

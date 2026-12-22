@@ -227,6 +227,8 @@ uniform vec4 uMatColor[4]; // linear rgb, useSvgColor
 uniform vec4 uMatA[4];     // metalness, roughness, clearcoat, clearcoat roughness
 uniform vec4 uMatB[4];     // dielectric f0, iridescence, film thickness (nm), flakes
 uniform vec4 uMatC[4];     // brushed, brush direction, flake scale, emissive
+uniform vec4 uTransmission;
+uniform vec4 uIor;
 
 uniform mat3 uNormalMatrix;
 uniform vec3 uCamPos;
@@ -244,6 +246,17 @@ uniform vec3 uLockedColor;
 uniform float uShine;
 
 out vec4 outColor;
+
+// Artistic choices for glass; the rest of its shading follows the ray.
+const float GLASS_DOME = 1.3;     // curvature that sweeps highlights over flat panes
+const float PAGE_LEVEL = 0.75;    // page brightness at which the composite is exact
+const float PAGE_LINEAR = 0.5225; // PAGE_LEVEL without the sRGB curve
+const float GLASS_GLOW = 0.9;     // light gathered inside coloured or curved glass
+const float GLASS_GLOSS = 0.7;    // extra strength of surface reflections
+const float DISPERSION = 0.35;    // how far red and blue part at the bevels
+const float INK_LIGHT = 0.25;     // least light the strongest channel of an SVG colour passes
+const float MILK = 0.7;           // how far white SVG artwork turns opaque
+const float TINT_LEAK = 0.33;     // page light let through the absorbed channels
 
 vec3 envSpec(vec3 dir, float roughness) {
   return textureLod(uEnvSpec, dirToUv(dir, uEnvRotation), roughness * uEnvMaxLod).rgb * uEnvScale;
@@ -343,11 +356,119 @@ vec3 toneMap(vec3 c) {
   return c;
 }
 
+// Outward object-space normal of the sculpted face, from its height gradient.
+vec3 frontNormal(vec2 gradient) {
+  float k = uDepth * uMapSize;
+  return normalize(vec3(-gradient.x * k, gradient.y * k, 1.0));
+}
+
+// Distance change across two texels: points inward from the silhouette.
+vec2 edgeGradient(vec2 uv) {
+  float texel = 1.0 / uMapSize;
+  return vec2(texture(uSurface, uv + vec2(texel, 0.0)).a - texture(uSurface, uv - vec2(texel, 0.0)).a,
+              texture(uSurface, uv + vec2(0.0, texel)).a - texture(uSurface, uv - vec2(0.0, texel)).a);
+}
+
+// Outward normal of the flat back, with the same rounded edge as the front.
+vec3 backNormal(vec2 slope, float sd) {
+  float t = clamp(sd / uEdgeTexels, 0.0, 1.0);
+  float u = 1.0 - t;
+  float dp = t < 1.0 ? u / max(sqrt(max(1.0 - u * u, 1e-4)), 0.05) : 0.0;
+  float k = uThickness * dp / uEdgeTexels * uMapSize * 0.5;
+  return normalize(vec3(-k * slope.x, k * slope.y, -1.0));
+}
+
+// Artwork colours are inks: black would stop all light and leave a void. Read
+// them as tints, keeping their hue but letting enough light through to glow.
+vec3 inkToTint(vec3 ink) {
+  float peak = max(ink.r, max(ink.g, ink.b));
+  vec3 tint = ink + 0.004 * (1.0 - smoothstep(0.0, INK_LIGHT, peak));
+  return tint * max(1.0, INK_LIGHT / max(tint.r, max(tint.g, tint.b)));
+}
+
+// Colour of the glass at another point in the badge. A different material there
+// lies beside the ray, not in it, so it must not bleed into this one.
+vec3 glassTint(vec2 uv, vec4 slots, vec3 tint) {
+  vec4 w = textureLod(uWeights, uv, 0.0) * slots;
+  vec3 svg = inkToTint(textureLod(uAlbedo, uv, 0.0).rgb);
+  vec3 there = vec3(0.0);
+  for (int i = 0; i < 4; i++) there += w[i] * mix(uMatColor[i].rgb, svg, uMatColor[i].a);
+  return there + tint * max(0.0, 1.0 - dot(w, vec4(1.0)));
+}
+
+struct Glass {
+  vec3 light; // environment light leaving the glass towards the viewer
+  vec3 page;  // fraction of the page behind the canvas that shows through
+};
+
+// Follow the view ray through both surfaces of the badge. Rays that leave
+// almost straight reveal the page. Bent rays and internal reflections see the
+// lighting environment, which is what draws the bevels.
+Glass traceGlass(vec3 V, vec3 N, vec3 pane, vec4 slots, vec3 tint, float ior, float f0, float roughness, float height, float footprint, vec3 irradiance) {
+  vec3 inside = refract(-V, pane, 1.0 / ior);
+  vec3 ray = transpose(uNormalMatrix) * inside;
+  float path = (height * uDepth + uThickness) / max(abs(ray.z), 0.35);
+  vec2 exitUv = vUv + ray.xy * vec2(1.0, -1.0) * path;
+  // Measure the far slope across a whole output pixel. Refraction magnifies
+  // detail, and point samples of a thin bevel would sparkle while spinning.
+  vec2 span = vec2(footprint / uMapSize, 0.0);
+  vec4 slopeX = textureLod(uSurface, exitUv + span.xy, 0.0) - textureLod(uSurface, exitUv - span.xy, 0.0);
+  vec4 slopeY = textureLod(uSurface, exitUv + span.yx, 0.0) - textureLod(uSurface, exitUv - span.yx, 0.0);
+  vec3 exitNormal = -(uNormalMatrix * (ray.z > 0.0
+    ? frontNormal(vec2(slopeX.r, slopeY.r) * 0.5 / footprint)
+    : backNormal(vec2(slopeX.a, slopeY.a) / footprint, textureLod(uSurface, exitUv, 0.0).a)));
+
+  // refract() returns zero past the critical angle; Fresnel is then one.
+  vec3 through = refract(inside, exitNormal, ior);
+  float exitFresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(-dot(through, exitNormal), 0.0, 1.0), 5.0);
+  // The far surface follows the near one's dome, so their highlights coincide.
+  vec3 bounce = reflect(inside, normalize(exitNormal + N - pane));
+  vec3 returned = refract(bounce, -N, ior);
+  if (dot(returned, returned) == 0.0) returned = bounce;
+  if (dot(through, through) == 0.0) through = bounce;
+
+  // Beer-Lambert: the tint is the colour of light crossing the thickest part.
+  // The ray crosses the artwork's colours, so they bend and shift with the view.
+  tint = max(sqrt(tint * glassTint(exitUv, slots, tint)), vec3(0.002));
+  vec3 absorbed = pow(tint, vec3(path / (uThickness + uDepth)));
+  float straight = smoothstep(0.9, 0.985, dot(through, -V));
+  float haze = smoothstep(0.1, 0.9, roughness);
+  float enter = 1.0 - (f0 + (1.0 - f0) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0));
+  float leave = 1.0 - exitFresnel;
+
+  Glass g;
+  g.page = absorbed * (enter * leave * straight * (1.0 - 0.7 * haze));
+  // Frosted glass scatters light from both sides instead of a sharp image.
+  vec3 scattered = 1.5 * mix(envIrr(-V), irradiance, 0.7);
+  // A curved body gathers light on the side facing away from its source. Tinted
+  // glass carries that light in its whole volume, clear glass only at its curves.
+  float curve = 1.0 - clamp(abs(dot(N, uNormalMatrix[2])), 0.0, 1.0);
+  float body = 1.0 - min(tint.r, min(tint.g, tint.b));
+  vec3 gathered = envIrr(normalize(vec3(-N.xy, abs(N.z) + 0.3)));
+  vec3 glow = sqrt(tint) * tint * gathered * GLASS_GLOW * (body * 0.45 + curve);
+  // The softboxes face the badge from the front. Mirror them behind it so
+  // bent rays find lights as well as darkness.
+  through.z = abs(through.z);
+  // Each colour bends by its own amount and picks up a different part of a light.
+  vec3 fan = cross(cross(through, exitNormal), through) * DISPERSION;
+  vec3 seen = vec3(envSpec(normalize(through - fan), roughness).r,
+                   envSpec(through, roughness).g,
+                   envSpec(normalize(through + fan), roughness).b);
+  g.light = absorbed * enter * (
+      leave * (1.0 - straight) * mix(seen, scattered, haze)
+    + leave * straight * 0.7 * haze * scattered
+    + exitFresnel * envSpec(returned, roughness) * absorbed) + enter * glow;
+  return g;
+}
+
 void main() {
   vec4 s = texture(uSurface, vUv);
   float sd = s.a;
   // The contour mesh supplies silhouette coverage through MSAA. A second
-  // distance-field alpha cut would expose cracks at the front/back seam, so the badge is opaque.
+  // distance-field alpha cut would expose cracks at the front/back seam.
+
+  // One output pixel, in map texels.
+  float footprint = max(1.0, uPixelScale * uMapSize * max(length(dFdx(vUv)), length(dFdy(vUv))));
 
   vec4 w = texture(uWeights, vUv);
   w /= max(w.r + w.g + w.b + w.a, 1e-4);
@@ -361,25 +482,33 @@ void main() {
 
   vec3 nLocal;
   if (uSide > 0.0) {
-    float k = uDepth * uMapSize;
-    nLocal = normalize(vec3(-s.g * k, s.b * k, 1.0));
+    nLocal = frontNormal(s.gb);
   } else {
-    // Flat back with the same rounded edge as the front.
-    float texel = 1.0 / uMapSize;
-    float sx = texture(uSurface, vUv + vec2(texel, 0.0)).a - texture(uSurface, vUv - vec2(texel, 0.0)).a;
-    float sy = texture(uSurface, vUv + vec2(0.0, texel)).a - texture(uSurface, vUv - vec2(0.0, texel)).a;
-    float t = clamp(sd / uEdgeTexels, 0.0, 1.0);
-    float u = 1.0 - t;
-    float dp = t < 1.0 ? u / max(sqrt(max(1.0 - u * u, 1e-4)), 0.05) : 0.0;
-    float k = uThickness * dp / uEdgeTexels * uMapSize * 0.5;
-    nLocal = uSide == 0.0 ? normalize(vec3(-sx, sy, 0.0)) : normalize(vec3(-k * sx, k * sy, -1.0));
-    w = vec4(1.0, 0.0, 0.0, 0.0);
+    vec2 slope = edgeGradient(vUv);
+    nLocal = uSide == 0.0 ? normalize(vec3(-slope.x, slope.y, 0.0)) : backNormal(slope, sd);
+    // Transmitting regions continue through the plate. Keep the original
+    // turned metal backing on opaque regions and the rim on the side wall.
+    vec4 backing = vec4(1.0, 0.0, 0.0, 0.0);
+    vec4 glassSlots = smoothstep(vec4(0.0), vec4(0.12), uTransmission);
+    vec4 retained = w * max(glassSlots, vec4(glassSlots.r));
+    w = uSide == 0.0 ? backing : retained + backing * max(0.0, 1.0 - dot(retained, vec4(1.0)));
   }
+  float transmission = clamp(dot(w, uTransmission), 0.0, 1.0);
+  vec3 pane = uNormalMatrix * nLocal;
+  // A slight dome keeps a flat pane from reflecting a single flat colour.
+  nLocal.xy += vLocal.xy * (GLASS_DOME * transmission * abs(nLocal.z));
   vec3 N = normalize(uNormalMatrix * nLocal);
   vec3 V = normalize(uCamPos - vWorld);
 
   vec4 albedo = texture(uAlbedo, vUv);
   vec3 svg = albedo.rgb; // sRGB texture: already linear
+  if (transmission > 0.0) {
+    // White pigment scatters light: milk glass, not a clear hole in the artwork.
+    float white = smoothstep(0.35, 1.0, min(svg.r, min(svg.g, svg.b)));
+    vec4 inked = w * uTransmission * vec4(uMatColor[0].a, uMatColor[1].a, uMatColor[2].a, uMatColor[3].a);
+    svg = mix(svg, inkToTint(svg), transmission);
+    transmission -= MILK * white * dot(inked, vec4(1.0));
+  }
   float cavity = uSide > 0.0 ? albedo.a : 0.0;
 
   vec3 baseColor = vec3(0.0);
@@ -410,9 +539,9 @@ void main() {
   float flakes = B.w;
   float brushed = C.x;
   if (uSide < 0.0) {
-    // The back plate gets a lathe-turned finish.
-    brushed = max(brushed, 0.55);
-    brushDir = 0.0;
+    // The back plate gets a lathe-turned finish, which fades out in glass.
+    brushed = max(brushed, 0.55 * (1.0 - transmission));
+    if (transmission < 0.5) brushDir = 0.0;
   }
   float flakeScale = max(C.z, 1.0);
   float emissive = C.w;
@@ -463,8 +592,17 @@ void main() {
   vec3 diffuse = baseColor * (1.0 - metalness) * (1.0 - specWeight) * irradiance * ao;
   // Multiple scattering is broad, so it follows irradiance rather than the
   // sharp reflected softbox. Reuse the diffuse lookup already in this pass.
-  vec3 color = diffuse + envSpec(R, roughness) * FssEss * specAo
+  vec3 reflection = envSpec(R, roughness);
+  // Glass shows little but its highlights, so its lights read brighter.
+  vec3 color = diffuse * (1.0 - transmission) + reflection * FssEss * specAo * (1.0 + GLASS_GLOSS * transmission)
              + irradiance * Fms * Ems * ao;
+
+  vec3 page = vec3(0.0);
+  if (transmission > 0.0) {
+    Glass glass = traceGlass(V, Nb, pane, w, baseColor, max(1.0, dot(w, uIor)), f0d, roughness, s.r, footprint, irradiance);
+    color += transmission * glass.light;
+    page = transmission * glass.page;
+  }
 
   // Metallic flakes: each cell reflects the environment at its own random angle.
   if (flakes > 0.001) {
@@ -481,7 +619,9 @@ void main() {
     vec3 fn = normalize(Nb + uNormalMatrix * vec3((rnd.xy - 0.5) * 1.3 * resolved, 0.0));
     vec3 fr = reflect(-V, fn);
     vec3 flakeColor = envSpec(fr, mix(max(roughness, 0.25), 0.06, resolved)) * mix(vec3(0.85), baseColor, 0.55) * specAo;
-    color = mix(color, flakeColor, mask * clamp(flakes, 0.0, 1.0));
+    float covered = mask * clamp(flakes, 0.0, 1.0);
+    color = mix(color, flakeColor, covered);
+    page *= 1.0 - covered;
   }
 
   // Clear-coat layer (uses the unperturbed normal).
@@ -490,8 +630,9 @@ void main() {
     float Fc = 0.04 + 0.96 * pow(1.0 - NdVc, 5.0);
     vec2 abc = envBRDF(ccRoughness, NdVc);
     vec3 cc = envSpec(reflect(-V, N), ccRoughness) * (0.04 * abc.x + abc.y);
-    float transmission = 1.0 - clearcoat * Fc;
-    color = color * transmission * transmission + clearcoat * cc * specAo;
+    float coatTransmission = 1.0 - clearcoat * Fc;
+    color = color * coatTransmission * coatTransmission + clearcoat * cc * specAo;
+    page *= coatTransmission * coatTransmission;
   }
 
   color += baseColor * emissive;
@@ -499,13 +640,28 @@ void main() {
   // Optional travelling glint across the face.
   if (uShine > 0.0) {
     float band = dot(vLocal.xy, normalize(vec2(1.0, 0.6))) - (uShine * 2.6 - 1.3);
-    color += exp(-band * band * 90.0) * 0.9 * specWeight;
+    // Clear glass reflects too little on its own for the glint to register.
+    color += exp(-band * band * 90.0) * 0.9 * max(specWeight, vec3(0.3 * transmission));
   }
 
   color = toneMap(color * uExposure);
-  color = linearToSrgb(color);
+  float alpha = 1.0;
+  if (transmission > 0.0) {
+    // The browser blends one alpha in sRGB, so a tint cannot filter each
+    // channel. Shade the pixel over black and over a PAGE_LEVEL grey page, take
+    // the alpha that explains the difference, and match the grey page exactly.
+    vec3 overBlack = linearToSrgb(color);
+    vec3 overPage = linearToSrgb(color + page * PAGE_LINEAR);
+    vec3 shown = (overPage - overBlack) / PAGE_LEVEL;
+    float through = mix(min(shown.r, min(shown.g, shown.b)), max(shown.r, max(shown.g, shown.b)), TINT_LEAK);
+    color = clamp(overPage - PAGE_LEVEL * through, 0.0, 1.0);
+    // Exports store straight colour: a premultiplied channel cannot exceed alpha.
+    alpha = max(1.0 - through, max(color.r, max(color.g, color.b)));
+  } else {
+    color = linearToSrgb(color);
+  }
   color += (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
-  outColor = vec4(color, 1.0);
+  outColor = vec4(transmission > 0.0 ? clamp(color, 0.0, alpha) : color, alpha);
 }
 `
 
@@ -531,14 +687,25 @@ export const shadowFragment = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform sampler2D uSurface;
+uniform sampler2D uWeights;
+uniform vec4 uTransmission;
 uniform float uOpacity;
 uniform float uBlur;
+uniform float uMapSize;
 out vec4 outColor;
 
 void main() {
   float sd = texture(uSurface, clamp(vUv, 0.0, 1.0)).a;
   float a = smoothstep(-uBlur, uBlur * 0.5, sd);
   a = a * a * uOpacity;
+  if (any(greaterThan(uTransmission, vec4(0.0)))) {
+    // The soft edge extends past the artwork: step inside to find its material.
+    float texel = 1.0 / uMapSize;
+    vec2 inward = vec2(textureLod(uSurface, vUv + vec2(texel, 0.0), 0.0).a - textureLod(uSurface, vUv - vec2(texel, 0.0), 0.0).a,
+                       textureLod(uSurface, vUv + vec2(0.0, texel), 0.0).a - textureLod(uSurface, vUv - vec2(0.0, texel), 0.0).a);
+    vec2 uv = vUv + inward / max(length(inward), 1e-4) * max(0.0, 2.0 - sd) * texel;
+    a *= 1.0 - 0.85 * dot(textureLod(uWeights, uv, 0.0), uTransmission);
+  }
   if (a <= 0.002) discard;
   outColor = vec4(0.0, 0.0, 0.0, a);
 }

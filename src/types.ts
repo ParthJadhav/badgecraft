@@ -26,6 +26,7 @@ export type MaterialPreset =
   | 'candy'
   | 'glitter'
   | 'pearl'
+  | 'glass'
   | 'holographic'
   | 'onyx'
   | 'obsidian'
@@ -49,7 +50,9 @@ export interface Material {
   clearcoat?: number
   /** Roughness of the clear-coat layer. */
   clearcoatRoughness?: number
-  /** Index of refraction for dielectric reflectance (default 1.5). */
+  /** Fraction of dielectric light transmitted through the badge (0..1, default 0). */
+  transmission?: number
+  /** Index of refraction for dielectric reflection and transmission (default 1.5). */
   ior?: number
   /** Thin-film interference strength (soap bubble / oil slick / anodized look). */
   iridescence?: number
@@ -112,7 +115,7 @@ export interface FrameOptions {
   innerRing?: number
 }
 
-export type ProfileShape = 'round' | 'soft' | 'chamfer'
+export type ProfileShape = 'round' | 'soft' | 'chamfer' | 'pillow'
 
 export interface ReliefOptions {
   /** Height of the front relief (fraction of badge, default 0.05). */
@@ -121,7 +124,10 @@ export interface ReliefOptions {
   thickness?: number
   /** Height of the backplate relative to the wire tops (0..1, default 0.3). */
   floor?: number
-  /** Cross-section of raised wires and bevels. */
+  /**
+   * Cross-section of raised wires and bevels. `pillow` inflates the whole shape
+   * like a drop of glass, without creases along strokes or around corners.
+   */
   profile?: ProfileShape
   /** Bevel width of raised filled shapes (fraction of badge, default 0.02). */
   bevel?: number
