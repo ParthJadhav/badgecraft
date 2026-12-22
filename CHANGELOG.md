@@ -1,12 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Add the `glass` material and adjustable `transmission`. Light is traced through both faces, tinted by thickness and refracted at the bevels, and the artwork shows in reverse when the badge turns over. Studio's **Solid glass** look turns any artwork into one thick piece in its own colours, and gives single-ink icons a tint or a tinted plate. Adjust tint, frosting and transmission per slot and preview transparency on a grid before exporting PNG or WebP.
 - Add the `pillow` relief profile, which inflates fills and strokes without creases along their middle.
 - Fix ragged grooves around artwork on a frame when `fillHoles` is `false`. Each shape's rounded coverage was added up, which left hairline gaps in the plate. The same fix slightly smooths wires that cross other shapes in metal badges.
 - Keep the SVG's stroke colours on raised strokes when `metal` sets `useSvgColor`.
 - Fix dimples where strokes cross raised SVG fills. Preserve narrow gaps and keep short strokes raised when width samples are scarce. See the [rendering comparison](docs/render-quality.md).
+- Render more SVG logos the way browsers do: `<symbol>` presentation, `<use>` before its definition, percentages in wide view boxes, `:root` custom properties and physical units such as `mm`. The artwork's stylesheet no longer restyles the frame.
+- Add `badge.renderFrame(pose, signal)` to draw exact poses synchronously for animations and exports.
+- Let touch gestures that start on a badge scroll the page unless the badge can be dragged.
+- Type exact values beside Studio sliders, and tell an explicit 1.2% wire width from Auto.
 
 ## 0.3.2
 

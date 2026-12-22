@@ -85,6 +85,86 @@ try {
     }
     return true
   })
+  // Each pair must prepare to the same picture: the first is artwork as exported, the second its plain equivalent.
+  await check('SVG structure and units match their plain equivalents', async () => {
+    const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
+    const size = 96
+    const pixels = async svg => {
+      const image = new Image()
+      image.src = 'data:image/svg+xml,' + encodeURIComponent(svg)
+      await image.decode()
+      const ctx = new OffscreenCanvas(size, size).getContext('2d')
+      ctx.drawImage(image, 0, 0, size, size)
+      return ctx.getImageData(0, 0, size, size).data
+    }
+    const frame = { path: 'M0 0H100V100H0Z', material: 'metal', innerRing: .02, padding: .1 }
+    const outline = 'fill="none" stroke="#fff" stroke-width="2"'
+    const pairs = {
+      'symbol presentation': [
+        `<svg viewBox="0 0 24 24"><symbol id="i" viewBox="0 0 24 24" ${outline}><circle cx="12" cy="12" r="8"/></symbol><use href="#i"/></svg>`,
+        `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" ${outline}/></svg>`,
+      ],
+      'symbol reused before its definition': [
+        '<svg viewBox="0 0 40 20"><use href="#s" width="10" height="10"/><use href="#s" x="20" width="20" height="20"/><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10" fill="#e33"/></symbol></svg>',
+        '<svg viewBox="0 0 40 20"><rect width="10" height="10" fill="#e33"/><rect x="20" width="20" height="20" fill="#e33"/></svg>',
+      ],
+      'id styles on a used shape': [
+        '<svg viewBox="0 0 20 20"><style>#s{fill:#e33}</style><defs><rect id="s" width="20" height="10"/></defs><use href="#s"/><rect y="10" width="20" height="10" fill="#36c"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect width="20" height="10" fill="#e33"/><rect y="10" width="20" height="10" fill="#36c"/></svg>',
+      ],
+      'percentages in a wide viewBox': [
+        '<svg viewBox="0 0 200 100"><rect width="100%" height="100%" fill="#36c"/><circle cx="50%" cy="50%" r="30" fill="#e33"/></svg>',
+        '<svg viewBox="0 0 200 100"><rect width="200" height="100" fill="#36c"/><circle cx="100" cy="50" r="30" fill="#e33"/></svg>',
+      ],
+      'page-sized root styles': [
+        '<svg viewBox="0 0 20 20" style="width:1em;height:1em;overflow:hidden"><rect width="20" height="20" fill="#e33"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#e33"/></svg>',
+      ],
+      'custom properties on :root': [
+        '<svg viewBox="0 0 20 20"><style>:root{--a:#e33;--b:#3c6}</style><rect width="10" height="20" fill="var(--a)"/><rect x="10" width="10" height="20" fill="var(--b)"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect width="10" height="20" fill="#e33"/><rect x="10" width="10" height="20" fill="#3c6"/></svg>',
+      ],
+      'root rules in the artwork stylesheet': [
+        '<svg class="logo" viewBox="0 0 20 20"><style>svg{display:none;width:1em;opacity:.5}svg.logo{display:block;opacity:1}</style><rect width="20" height="20" fill="#e33"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#e33"/></svg>',
+      ],
+      'nested SVG rules in the artwork stylesheet': [
+        '<svg viewBox="0 0 20 20"><style>svg > svg, svg svg{display:none;fill:#36c}</style><rect width="20" height="20"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#000"/></svg>',
+      ],
+      'currentColor set on the root': [
+        '<svg viewBox="0 0 20 20" fill="currentColor"><rect width="10" height="20" color="#e33"/><rect x="10" width="10" height="20" color="#36c"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect width="10" height="20" fill="#e33"/><rect x="10" width="10" height="20" fill="#36c"/></svg>',
+      ],
+      'an id that looks like :root': [
+        '<svg viewBox="0 0 20 20"><style>:root{--b:#36c}rect{fill:url(#:root)}</style><linearGradient id=":root"><stop stop-color="#e33"/><stop offset="1" stop-color="var(--b)"/></linearGradient><rect width="20" height="20"/></svg>',
+        '<svg viewBox="0 0 20 20"><linearGradient id="g"><stop stop-color="#e33"/><stop offset="1" stop-color="#36c"/></linearGradient><rect width="20" height="20" fill="url(#g)"/></svg>',
+      ],
+      'path rules in the artwork stylesheet': [
+        '<svg viewBox="0 0 20 20"><style>path{fill:none;stroke:#e33;stroke-width:2;opacity:.9}</style><path d="M4 4H16V16H4Z"/></svg>',
+        '<svg viewBox="0 0 20 20"><path d="M4 4H16V16H4Z" fill="none" stroke="#e33" stroke-width="2" opacity=".9"/></svg>',
+      ],
+      'physical units without a viewBox': [
+        '<svg width="25.4mm" height="1in"><rect width="96" height="96" fill="#36c"/><circle cx="48" cy="48" r="30" fill="#e33"/></svg>',
+        '<svg viewBox="0 0 96 96"><rect width="96" height="96" fill="#36c"/><circle cx="48" cy="48" r="30" fill="#e33"/></svg>',
+      ],
+    }
+    for (const [name, sources] of Object.entries(pairs)) for (const framed of [null, frame]) {
+      const [actual, expected] = sources.map(svg => prepareSvg(svg, { mode:'auto', color:'#fff', frame: framed, outline:'auto', autoOutline:.012 }, size))
+      if (actual.mode !== expected.mode) throw new Error(`${name}: ${actual.mode} instead of ${expected.mode}`)
+      for (const pass of ['roles', 'slotsA', 'slotsB', 'albedo']) {
+        const [a, b] = await Promise.all([pixels(actual[pass]), pixels(expected[pass])])
+        let different = 0
+        for (let i = 0; i < a.length; i += 4) if ([0, 1, 2, 3].some(c => Math.abs(a[i + c] - b[i + c]) > 48)) different++
+        if (different > size * size * .005) throw new Error(`${name}${framed ? ' (framed)' : ''}: ${different} ${pass} pixels differ`)
+      }
+    }
+    return true
+  })
+  await check('a badge only captures touch gestures when it can be dragged', async () => {
+    const touch = interaction => make({ interaction }).canvas.style.touchAction
+    return touch('tilt') === 'auto' && touch('none') === 'auto' && touch('drag') === 'none'
+  })
   await check('fallback accepts namespace-free SVG', async () => { const b = make(); return await settle(b.ready) === 'ready' }, true)
   await check('fallback uses currentColor and updates it', async () => {
     const b = make({ svg: art.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), color:'#ff0000' }); await b.ready

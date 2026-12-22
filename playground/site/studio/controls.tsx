@@ -1,5 +1,6 @@
 import { useId, type CSSProperties, type ReactNode } from 'react'
 import { ResetIcon } from '../shared/icons'
+import { NumberField } from './number-field'
 import type { RangeField } from './model'
 
 interface Choice<T extends string> {
@@ -65,21 +66,21 @@ export function Segmented<T extends string>({ name, label, value, choices, onCha
 }
 
 interface RangeProps {
+  value: number | { auto: number }
   field: RangeField
-  value: number
   onChange: (value: number) => void
   /** Present when the value follows a preset; restores it. */
   onReset?: () => void
   overridden?: boolean
   disabled?: boolean
   label?: string
-  /** Replaces the formatted value, e.g. "Auto". */
-  valueLabel?: string
   /** What the reset button restores, when it is not a material preset. */
   resetLabel?: string
 }
 
-export function Range({ field, value, onChange, onReset, overridden = false, disabled = false, label = field.label, valueLabel, resetLabel }: RangeProps) {
+export function Range(props: RangeProps) {
+  const { field, onChange, onReset, overridden = false, disabled = false, label = field.label, resetLabel } = props
+  const value = typeof props.value === 'number' ? props.value : props.value.auto
   const id = useId()
   const fill = ((value - field.min) / (field.max - field.min)) * 100
   const slot = field.slot ? `${field.slot} ` : ''
@@ -87,9 +88,7 @@ export function Range({ field, value, onChange, onReset, overridden = false, dis
     <div className={disabled ? 'range is-disabled' : 'range'}>
       <div className="range-head">
         <label htmlFor={id} className="control-label">{label}</label>
-        <output htmlFor={id} className={overridden ? 'range-value is-custom' : 'range-value'}>
-          {valueLabel ?? (field.format ? field.format(value) : value)}
-        </output>
+        <NumberField field={field} reading={typeof props.value !== 'number' ? { mode: 'auto' } : { mode: 'fixed', value }} label={label} onChange={onChange} overridden={overridden} disabled={disabled} />
         {onReset && (
           <button type="button" className="range-reset" onClick={onReset} disabled={!overridden} aria-label={resetLabel ?? `Restore ${slot}${field.label.toLowerCase()} to preset`} title={resetLabel ?? 'Restore preset value'}>
             <ResetIcon width={13} height={13} />
@@ -106,6 +105,7 @@ export function Range({ field, value, onChange, onReset, overridden = false, dis
         value={value}
         disabled={disabled}
         aria-label={field.slot ? `${field.slot} ${field.label}` : undefined}
+        aria-valuetext={typeof props.value !== 'number' ? 'Auto' : field.format?.(value)}
         aria-describedby={field.hint ? `${id}-hint` : undefined}
         style={{ '--fill': `${fill}%` } as CSSProperties}
         onChange={(event) => onChange(Number(event.currentTarget.value))}

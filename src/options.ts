@@ -90,6 +90,14 @@ function resolveFrame(input: BadgeOptions['frame']): ResolvedFrame | null {
   }
 }
 
+export function resolvePose(pose: BadgeOptions['pose']): RenderSettings['pose'] {
+  return {
+    pitch: finiteOr(pose?.pitch, defaults.pose.pitch, -89, 89),
+    yaw: finiteOr(pose?.yaw, defaults.pose.yaw, -180, 180),
+    roll: finiteOr(pose?.roll, defaults.pose.roll, -180, 180),
+  }
+}
+
 export function resolveOptions(o: BadgeOptions): Resolved {
   const r = { ...defaults.relief, ...withoutUndefined(o.relief ?? {}) }
   const bake: BakeSettings = {
@@ -131,11 +139,7 @@ export function resolveOptions(o: BadgeOptions): Resolved {
     toneMapping: toneMappingCodes[o.toneMapping ?? defaults.toneMapping] ?? 0,
     interaction: o.interaction ?? defaults.interaction,
     tiltMax: finiteOr(o.tiltMax, defaults.tiltMax, 0, 80),
-    pose: {
-      pitch: finiteOr(o.pose?.pitch, defaults.pose.pitch, -89, 89),
-      yaw: finiteOr(o.pose?.yaw, defaults.pose.yaw, -180, 180),
-      roll: finiteOr(o.pose?.roll, defaults.pose.roll, -180, 180),
-    },
+    pose: resolvePose(o.pose),
     idle: o.idle ?? defaults.idle,
     locked: !!o.locked,
     lockedColor: o.lockedColor ?? defaults.lockedColor,

@@ -39,7 +39,12 @@ const pack = JSON.parse(execFileSync(process.platform === 'win32' ? 'npm.cmd' : 
   cwd: root, encoding: 'utf8', ...(process.platform === 'win32' ? { shell: true } : {}),
 }))
 const files = new Set(pack[0].files.map(({ path: name }) => name))
-for (const name of ['AGENTS.md', 'docs/api.md', 'docs/development.md', 'docs/examples.tsx', 'docs/cli.md', 'docs/performance.md', 'docs/render-quality.md', 'docs/releasing.md']) {
+const packagedDocs = [
+  'AGENTS.md', 'docs/api.md', 'docs/development.md', 'docs/examples.tsx',
+  'docs/cli.md', 'docs/performance.md', 'docs/render-quality.md', 'docs/releasing.md',
+  'docs/usage.md', 'docs/badge-showcase.png', 'dist/studio/enamel.png',
+]
+for (const name of packagedDocs) {
   assert.ok(files.has(name), `Documentation is missing from npm pack: ${name}`)
 }
 
