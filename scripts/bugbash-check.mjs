@@ -112,6 +112,10 @@ try {
         '<svg viewBox="0 0 20 20"><style>svg > svg, svg svg{display:none;fill:#36c}</style><rect width="20" height="20"/></svg>',
         '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#000"/></svg>',
       ],
+      'currentColor set on the root': [
+        '<svg viewBox="0 0 20 20" fill="currentColor"><rect width="10" height="20" color="#e33"/><rect x="10" width="10" height="20" color="#36c"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect width="10" height="20" fill="#e33"/><rect x="10" width="10" height="20" fill="#36c"/></svg>',
+      ],
       'an id that looks like :root': [
         '<svg viewBox="0 0 20 20"><style>:root{--b:#36c}rect{fill:url(#:root)}</style><linearGradient id=":root"><stop stop-color="#e33"/><stop offset="1" stop-color="var(--b)"/></linearGradient><rect width="20" height="20"/></svg>',
         '<svg viewBox="0 0 20 20"><linearGradient id="g"><stop stop-color="#e33"/><stop offset="1" stop-color="#36c"/></linearGradient><rect width="20" height="20" fill="url(#g)"/></svg>',

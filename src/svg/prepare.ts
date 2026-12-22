@@ -205,12 +205,24 @@ const ROOT_PRESENTATION = [
   'fill', 'fill-opacity', 'stroke', 'stroke-opacity', 'stroke-width',
 ]
 
+function readPresentation(el: Element): Record<string, string> {
+  const computed = getComputedStyle(el)
+  return Object.fromEntries(ROOT_PRESENTATION.map((name) => [name, computed.getPropertyValue(name)]))
+}
+
+/**
+ * Rules for nested SVGs, like "svg > svg", start matching the artwork's root
+ * once it is nested. Undo what they changed, and only that: pinning a value
+ * that still holds would turn an inherited currentColor into a fixed color.
+ */
+function restorePresentation(el: Element, before: Record<string, string>): void {
+  const after = readPresentation(el)
+  pinStyles(el, Object.fromEntries(Object.entries(before).filter(([name, value]) => after[name] !== value)))
+}
+
 /** Move the artwork into a nested <svg> that keeps its own coordinate system. */
 function nestArtwork(user: Element, userBox: Box, [x, y, width, height]: Box): Element {
   const inner = user.ownerDocument.createElementNS(SVG_NS, 'svg')
-  // Rules for nested SVGs, like "svg > svg", start matching here. Keep the root as it was styled.
-  const computed = getComputedStyle(user)
-  const presentation = Object.fromEntries(ROOT_PRESENTATION.map((name) => [name, computed.getPropertyValue(name)]))
   for (const attr of [...user.attributes]) {
     if (/^(xmlns(:.*)?|width|height|x|y|viewBox|preserveAspectRatio|version|baseProfile)$/.test(attr.name)) continue
     inner.setAttribute(attr.name, attr.value)
@@ -221,7 +233,7 @@ function nestArtwork(user: Element, userBox: Box, [x, y, width, height]: Box): E
     inner.setAttribute(name, String(value))
     pinStyles(inner, { [name]: `${value}px` })
   }
-  pinStyles(inner, { ...presentation, overflow: 'visible' })
+  pinStyles(inner, { overflow: 'visible' })
   inner.setAttribute('viewBox', userBox.join(' '))
   inner.setAttribute('preserveAspectRatio', 'xMidYMid meet')
   while (user.firstChild) inner.appendChild(user.firstChild)
@@ -402,6 +414,7 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
       box = bb && bb.width > 0 && bb.height > 0 ? [bb.x, bb.y, bb.width, bb.height] : [0, 0, 100, 100]
     }
 
+    const presentation = readPresentation(root)
     if (options.frame) {
       const framed = composeFrame(root, box, options.frame, options.color)
       root.replaceWith(framed)
@@ -415,6 +428,8 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
       root.replaceWith(outer)
       root = outer
     }
+    // The nested artwork is the last thing either branch adds.
+    if (root.lastElementChild) restorePresentation(root.lastElementChild, presentation)
 
     const all = [...root.querySelectorAll('*')].filter((el) => !el.closest(NON_RENDERED))
     const hiddenCache = new Map<Element, boolean>()
