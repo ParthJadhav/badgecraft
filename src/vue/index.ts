@@ -79,7 +79,6 @@ export const Badgecraft = defineComponent({
     const host = ref<HTMLDivElement>()
     const component = getCurrentInstance()!
     let badge: Badge | null = null
-    let onceFired = false
 
     const options = (): BadgeOptions => ({
       ...pickOptions(props as unknown as Record<string, unknown>),
@@ -87,9 +86,10 @@ export const Badgecraft = defineComponent({
       onError: (error: Error) => {
         // Vnode props aren't reactive, so look for listeners now rather than when building options.
         const listeners = component.vnode.props
-        // Vue calls a `.once` listener only for the first error, but its prop stays set.
-        const once = !!listeners?.onErrorOnce && !onceFired
-        if (once) onceFired = true
+        // A `.once` prop stays set after use. Vue's untyped `emitted` record knows if it has fired,
+        // including through a manual `$emit`. Read it before emitting, which updates it.
+        const { emitted } = component as { emitted?: Record<string, boolean> | null }
+        const once = listeners?.onErrorOnce && !emitted?.onError
         emit('error', error)
         if (!listeners?.onError && !once) console.error(error)
       },

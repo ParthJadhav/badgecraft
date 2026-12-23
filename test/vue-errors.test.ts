@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRenderer, h, nextTick, shallowRef } from 'vue'
+import { createRenderer, h, nextTick, shallowRef, type ComponentPublicInstance } from 'vue'
 import type { BadgeOptions } from '../src/types'
 import { Badgecraft } from '../src/vue'
 
@@ -68,6 +68,19 @@ describe('Vue error reporting', () => {
     badge.options.onError!(later)
     expect(listener.mock.calls).toEqual([[failure]])
     expect(log.mock.calls).toEqual([[later]])
+  })
+
+  it('logs the error when a manual $emit already used up the onErrorOnce listener', () => {
+    const listener = vi.fn()
+    const manual = new Error('test')
+    const component = shallowRef<ComponentPublicInstance>()
+    const props = { svg: '/typo.svg', onErrorOnce: listener, ref: component }
+    render(h(() => h(Badgecraft, props)), {})
+    const badge = created[0]
+    component.value!.$emit('error', manual)
+    badge.options.onError!(failure)
+    expect(listener.mock.calls).toEqual([[manual]])
+    expect(log.mock.calls).toEqual([[failure]])
   })
 
   it('follows listeners added and removed after mount', async () => {
