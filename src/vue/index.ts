@@ -1,5 +1,6 @@
 import {
   defineComponent,
+  getCurrentInstance,
   h,
   onBeforeUnmount,
   onMounted,
@@ -29,6 +30,10 @@ export type * from '../types'
 const material = [String, Object] as PropType<MaterialInput>
 // Booleans default to undefined so the library's own defaults apply.
 const bool = { type: Boolean, default: undefined }
+
+/** Vue accepts a function or nested arrays of them as a listener. An empty array calls nothing. */
+const hasCallback = (listener: unknown): boolean =>
+  Array.isArray(listener) ? listener.some(hasCallback) : typeof listener === 'function'
 
 /**
  * Vue 3 binding for badgecraft.
@@ -76,12 +81,23 @@ export const Badgecraft = defineComponent({
   },
   setup(props, { emit, expose }) {
     const host = ref<HTMLDivElement>()
+    const component = getCurrentInstance()!
     let badge: Badge | null = null
 
     const options = (): BadgeOptions => ({
       ...pickOptions(props as unknown as Record<string, unknown>),
       onReady: () => emit('ready'),
-      onError: (error: Error) => emit('error', error),
+      onError: (error: Error) => {
+        // Vnode props aren't reactive, so look for listeners now rather than when building options.
+        const listeners = component.vnode.props
+        // A `.once` prop stays set after use. Vue's untyped `emitted` record knows if it has fired,
+        // including through a manual `$emit`. Read it before emitting, which updates it.
+        const { emitted } = component as { emitted?: Record<string, boolean> | null }
+        const handled =
+          hasCallback(listeners?.onError) || (hasCallback(listeners?.onErrorOnce) && !emitted?.onError)
+        emit('error', error)
+        if (!handled) console.error(error)
+      },
     })
 
     onMounted(() => {

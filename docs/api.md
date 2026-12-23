@@ -48,6 +48,7 @@ first-render promise, not a promise for every subsequent update or physical
 display presentation. `onReady` fires once per underlying badge instance.
 `onError` reports asynchronous loading, baking or environment failures. Initial
 failures reject `ready`; failures after readiness still report through `onError`.
+Without `onError`, failures are logged with `console.error`.
 
 `update(partial)` merges **top-level** options. Nested objects replace the previous
 object; `update({ relief: { depth: 0.06 } })` resets other relief overrides to their
@@ -94,7 +95,10 @@ Custom elements expose the snapshot and motion methods plus `ready`. Set
 the previous JavaScript overrides. Attributes use kebab-case; object values use
 JSON. A missing `src` uses an inline SVG or template. `ready` is a first-readiness
 promise, so listen for `ready`/`error` events when observing recreated instances.
-`error` events carry the Error in `event.detail`.
+`error` events carry the Error in `event.detail`. The element also logs the error
+with `console.error` unless a listener calls `event.preventDefault()` or
+`element.options.onError` is set. The Vue component logs errors only when it has
+no `error` listener.
 
 Use `alt` on framework components and custom elements, or `aria-label` on a
 vanilla host. Motion methods respect locked badges and reduced-motion settings;

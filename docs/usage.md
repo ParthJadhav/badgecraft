@@ -112,6 +112,8 @@ const badge = ref()
 
 To register it globally, use `app.use(BadgecraftPlugin)`.
 
+Listen for `@error` to handle loading and rendering failures. Without a listener, they are logged to the console.
+
 ### Web Component (any framework or plain HTML)
 
 ```html
@@ -127,7 +129,7 @@ To register it globally, use `app.use(BadgecraftPlugin)`.
 </badge-craft>
 ```
 
-Attributes are kebab-case versions of the options (`tilt-max`, `tone-mapping`, `fill-holes`…). Object options accept JSON, or you can set `element.options = {...}` from JS. Events: `ready` and `error`. Methods: `spin()`, `glint()`, `toDataURL()`, `toBlob()`. Style the size with CSS (default 160×160).
+Attributes are kebab-case versions of the options (`tilt-max`, `tone-mapping`, `fill-holes`…). Object options accept JSON, or you can set `element.options = {...}` from JS. Events: `ready` and `error`. Errors are also logged to the console unless an `error` listener calls `event.preventDefault()` or `element.options.onError` is set. Methods: `spin()`, `glint()`, `toDataURL()`, `toBlob()`. Style the size with CSS (default 160×160).
 
 ### Vanilla JS
 
