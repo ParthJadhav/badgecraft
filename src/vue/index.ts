@@ -1,5 +1,6 @@
 import {
   defineComponent,
+  getCurrentInstance,
   h,
   onBeforeUnmount,
   onMounted,
@@ -76,12 +77,18 @@ export const Badgecraft = defineComponent({
   },
   setup(props, { emit, expose }) {
     const host = ref<HTMLDivElement>()
+    const component = getCurrentInstance()!
     let badge: Badge | null = null
 
     const options = (): BadgeOptions => ({
       ...pickOptions(props as unknown as Record<string, unknown>),
       onReady: () => emit('ready'),
-      onError: (error: Error) => emit('error', error),
+      onError: (error: Error) => {
+        emit('error', error)
+        // Vnode props aren't reactive, so look for listeners now rather than when building options.
+        const listeners = component.vnode.props
+        if (!listeners?.onError && !listeners?.onErrorOnce) console.error(error)
+      },
     })
 
     onMounted(() => {

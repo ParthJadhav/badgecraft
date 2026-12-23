@@ -221,8 +221,9 @@ function createElementClass(): CustomElementConstructor {
         this.extra.onReady?.()
       }
       out.onError = (error: Error) => {
-        this.dispatchEvent(new CustomEvent('error', { detail: error }))
-        this.extra.onError?.(error)
+        const unhandled = this.dispatchEvent(new CustomEvent('error', { detail: error, cancelable: true }))
+        if (this.extra.onError) this.extra.onError(error)
+        else if (unhandled) console.error(error)
       }
       return out as unknown as BadgeOptions
     }
