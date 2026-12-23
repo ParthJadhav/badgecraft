@@ -66,6 +66,9 @@ pass `--no-sandbox`. Sandbox disabling is never the default.
 # Creates icon.badge.png next to the SVG
 badgecraft icon.svg
 
+# One badge per file: badges/<name>.badge.png
+badgecraft icons/*.svg --out-dir badges --metal gold --frame circle
+
 # A silver badge on a hexagonal backplate
 badgecraft icon.svg -o silver.png --metal silver --frame hexagon --size 1024
 
@@ -95,6 +98,19 @@ JPEG always has an opaque background (white unless customized).
 Existing files are protected unless `--force` is supplied. Parent directories
 are created automatically. A conversion error exits with status 1, writes an
 explanation to stderr, and does not create a new output file.
+
+### Several files
+
+Pass several SVG paths to convert them one at a time with the same options. Each
+badge is named `<name>.badge.png` and saved next to its SVG, or in the folder given
+by `--out-dir`. `--out-dir` also works with a single file. Batches write PNG only;
+use `--output` with one file for WebP or JPEG.
+
+If a file fails, including because its output already exists, the rest are still
+converted. The failures are then listed on stderr and the command exits with status 1.
+Two inputs that would write to the same output, such as `a/star.svg` and `b/star.svg`
+with one `--out-dir`, are rejected before anything is rendered. `--output` and stdin
+(`-`) accept only one input and cannot be combined with `--out-dir`.
 
 Image size is square and limited to 16–2048 pixels. `--quality` controls the relief
 map resolution (64–2048); `--image-quality` controls WebP/JPEG compression (0–1).

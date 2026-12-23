@@ -36,6 +36,9 @@ Badgecraft also works with [Vue](docs/usage.md#vue-3), [Web Components](docs/usa
 
 ```sh
 npx badgecraft icon.svg --output badge.png --metal gold
+
+# One badge per file, saved as badges/<name>.badge.png
+npx badgecraft icons/*.svg --out-dir badges --metal gold --frame circle
 ```
 
 The CLI uses Node.js 22+ and Google Chrome. See the [CLI and Node API guide](docs/cli.md) for WebP, JPEG, and scripted exports.

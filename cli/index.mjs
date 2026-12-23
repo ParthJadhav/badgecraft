@@ -12,10 +12,12 @@ Usage:
   badgecraft icon.svg [options]
   badgecraft studio [--port 5199] [--open]
   badgecraft icon.svg -o badge.png --metal gold --frame circle
+  badgecraft icons/*.svg --out-dir badges --metal gold --frame circle
   cat icon.svg | badgecraft - -o badge.webp
 
 Options:
   -o, --output <path>         Output file (default: <input>.badge.png); - for stdout
+      --out-dir <folder>      Folder for <input>.badge.png files (default: next to each SVG)
   -s, --size <pixels>         Square image size, ${limits.size.min}–${limits.size.max} (default: ${limits.size.default})
   -m, --metal <preset>        Metal preset (default: gold)
       --base <preset>         Backplate material (default: onyx)
@@ -55,12 +57,59 @@ function number(value, name, lo, hi, integer = false) {
   return n
 }
 
+/** Stop a batch before it writes two badges to one path, or a badge over one of its own inputs. */
+function rejectCollisions(files) {
+  // The default macOS and Windows file systems ignore case.
+  const key = (path) => ['darwin', 'win32'].includes(process.platform) ? resolve(path).toLowerCase() : resolve(path)
+  const sources = new Set(files.map(({ input }) => key(input)))
+  const writers = new Map()
+  for (const { input, output } of files) {
+    const target = key(output)
+    if (writers.has(target)) throw new Error(`${writers.get(target)} and ${input} would both write to ${output}.`)
+    if (sources.has(target)) throw new Error(`The output for ${input} would overwrite another input: ${output}.`)
+    writers.set(target, input)
+  }
+}
+
+/** Convert one SVG. The CLI has already validated the options. */
+async function convert(input, output, options, force) {
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of input === '-' ? process.stdin : createReadStream(input)) {
+    bytes += chunk.length
+    if (bytes > limits.svgBytes) throw new Error(svgTooLarge)
+    chunks.push(chunk)
+  }
+  const svg = Buffer.concat(chunks).toString('utf8')
+  // Exclusive creation prevents accidental overwrite, including concurrent conversions.
+  // Render before opening the output so failures never leave empty files.
+  if (output !== '-') {
+    try {
+      const target = await lstat(output)
+      if (!force) throw new Error(`Output already exists: ${output}. Use --force to overwrite.`)
+      if (!target.isFile()) throw new Error('The output must be a regular file, not a symlink or directory.')
+      if (input !== '-') {
+        const source = await stat(input)
+        if (source.dev === target.dev && source.ino === target.ino) throw new Error('The output must not refer to the input SVG.')
+      }
+    } catch (error) { if (error.code !== 'ENOENT') throw error }
+  }
+  const image = await renderBadge(svg, options)
+  if (output === '-') {
+    await new Promise((resolve, reject) => process.stdout.write(image, (error) => error ? reject(error) : resolve()))
+  } else {
+    await mkdir(dirname(resolve(output)), { recursive: true })
+    await writeFile(output, image, { flag: force ? 'w' : 'wx' })
+    process.stderr.write(`Created ${output} (${options.size ?? limits.size.default} × ${options.size ?? limits.size.default}, ${options.format.toUpperCase()})\n`)
+  }
+}
+
 async function main() {
   if (process.argv[2] === 'studio') {
     const { runStudio } = await import('./studio.mjs')
     return runStudio(process.argv.slice(3))
   }
-  const strings = ['base', 'enamel', 'frame', 'mode', 'environment', 'background', 'color', 'format', 'quality', 'image-quality', 'pitch', 'yaw', 'roll', 'exposure', 'chrome-path', 'timeout']
+  const strings = ['out-dir', 'base', 'enamel', 'frame', 'mode', 'environment', 'background', 'color', 'format', 'quality', 'image-quality', 'pitch', 'yaw', 'roll', 'exposure', 'chrome-path', 'timeout']
   const { values: args, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -74,10 +123,19 @@ async function main() {
   if (args.version) return process.stdout.write(`${JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version}\n`)
   const { materials, framePaths, environments } = await import('../dist/index.js')
   if (args['list-presets']) return process.stdout.write(`${Object.keys(materials).join('\n')}\n`)
-  if (positionals.length !== 1) throw new Error('Provide one SVG file, or - for stdin. Run badgecraft --help for usage.')
-  const input = positionals[0]
-  const parsed = parse(input)
-  const output = args.output ?? (input === '-' ? 'badge.png' : resolve(parsed.dir, `${parsed.name}.badge.png`))
+  if (!positionals.length) throw new Error('Provide one or more SVG files, or - for stdin. Run badgecraft --help for usage.')
+  const outDir = args['out-dir']
+  if (args.output !== undefined && positionals.length > 1) throw new Error('--output accepts one SVG file. Use --out-dir <folder> for several.')
+  if (args.output !== undefined && outDir !== undefined) throw new Error('Use either --output or --out-dir, not both.')
+  if (outDir !== undefined && !outDir.trim()) throw new Error('--out-dir must name a folder.')
+  if (positionals.includes('-') && (positionals.length > 1 || outDir !== undefined)) throw new Error('Stdin (-) cannot be combined with other SVG files or --out-dir.')
+  const files = positionals.map((input) => {
+    const { dir, name } = parse(input)
+    return { input, output: args.output ?? (input === '-' ? 'badge.png' : resolve(outDir ?? dir, `${name}.badge.png`)) }
+  })
+  if (files.length > 1) rejectCollisions(files)
+  // Every file in a batch is a .badge.png, so the first one stands for all in the checks below.
+  const { input, output } = files[0]
   if (input !== '-' && output !== '-' && resolve(input) === resolve(output)) throw new Error('The output path must differ from the input SVG.')
   const extension = extname(output).slice(1).toLowerCase()
   const format = args.format ?? (output === '-' || !extension ? 'png' : extension === 'jpg' ? 'jpeg' : extension)
@@ -107,35 +165,16 @@ async function main() {
   if (args['no-sandbox']) options.sandbox = false
   if (output === '-' && process.stdout.isTTY) throw new Error('Refusing to write an image to your terminal. Redirect stdout to a file or pipe.')
   if (input === '-' && process.stdin.isTTY) throw new Error('Pipe SVG markup into stdin, or provide a file path.')
-  const chunks = []
-  let bytes = 0
-  for await (const chunk of input === '-' ? process.stdin : createReadStream(input)) {
-    bytes += chunk.length
-    if (bytes > limits.svgBytes) throw new Error(svgTooLarge)
-    chunks.push(chunk)
-  }
-  const svg = Buffer.concat(chunks).toString('utf8')
-  // Exclusive creation prevents accidental overwrite, including concurrent conversions.
-  // Render before opening the output so failures never leave empty files.
-  if (output !== '-') {
+  if (files.length === 1) return convert(input, output, options, args.force)
+  const failures = []
+  for (const file of files) {
     try {
-      const target = await lstat(output)
-      if (!args.force) throw new Error(`Output already exists: ${output}. Use --force to overwrite.`)
-      if (!target.isFile()) throw new Error('The output must be a regular file, not a symlink or directory.')
-      if (input !== '-') {
-        const source = await stat(input)
-        if (source.dev === target.dev && source.ino === target.ino) throw new Error('The output must not refer to the input SVG.')
-      }
-    } catch (error) { if (error.code !== 'ENOENT') throw error }
+      await convert(file.input, file.output, options, args.force)
+    } catch (error) {
+      failures.push(`  ${file.input}: ${error.message}\n`)
+    }
   }
-  const image = await renderBadge(svg, options)
-  if (output === '-') {
-    await new Promise((resolve, reject) => process.stdout.write(image, (error) => error ? reject(error) : resolve()))
-  } else {
-    await mkdir(dirname(resolve(output)), { recursive: true })
-    await writeFile(output, image, { flag: args.force ? 'w' : 'wx' })
-    process.stderr.write(`Created ${output} (${options.size ?? limits.size.default} × ${options.size ?? limits.size.default}, ${format.toUpperCase()})\n`)
-  }
+  if (failures.length) throw new Error(`${failures.length} of ${files.length} files failed:\n${failures.join('').trimEnd()}`)
 }
 
 main().catch((error) => {
