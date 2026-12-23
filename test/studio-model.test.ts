@@ -110,6 +110,23 @@ describe('Studio model', () => {
     expect(restoreState({ outline: 0.01 }).outline).toBe(0.01)
   })
 
+  // The Plain HTML snippet loads a published release, which may not infer this from the colour.
+  it.each(['enamel', 'matte-enamel', 'candy', 'glitter'] as const)('turns SVG colours off in copied code for a coloured %s backplate', preset => {
+    const state = { ...defaultState(), frame: 'circle' as const, ...choosePreset('base', preset) }
+    const copiedBase = (next: typeof state) => {
+      const code = generateCode(next, '<svg/>', 'html')
+      const body = code.slice(code.indexOf('const options'), code.indexOf('document.querySelector'))
+      return new Function(`${body}; return options.base`)()
+    }
+    expect(copiedBase({ ...state, baseColor: '#cc0000' })).toEqual({ preset, color: '#cc0000', useSvgColor: false })
+    expect(copiedBase(state)).toBe(preset)
+  })
+
+  it('keeps an explicit SVG colour choice alongside a colour', () => {
+    const state = { ...defaultState(), metal: 'enamel' as const, metalColor: '#cc0000', metalUseSvgColor: true }
+    expect(currentOptions(state).metal).toEqual({ preset: 'enamel', color: '#cc0000', useSvgColor: true })
+  })
+
   it('embeds artwork safely in generated code', () => {
     const hostile = '<svg><text>`${alert(1)}` \\ </script><script>x</script></text></svg>'
     const code = generateCode(defaultState(), hostile, 'html')

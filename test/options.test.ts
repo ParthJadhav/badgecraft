@@ -23,6 +23,16 @@ describe('public numeric options', () => {
     expect(resolveMaterial({ preset: 'gold', roughness: undefined }, 'metal').roughness).toBe(.24)
     expect(resolveMaterial({ preset: 'glitter', flakes: undefined }, 'enamel').flakes).toBe(.9)
   })
+  it.each(['enamel', 'matte-enamel', 'candy', 'glitter'] as const)('an explicit color replaces SVG colors on the %s preset', preset => {
+    expect(resolveMaterial({ preset, color: '#c00' }, 'base')).toMatchObject({ color: '#c00', useSvgColor: false })
+    expect(resolveMaterial(preset, 'base').useSvgColor).toBe(true)
+    expect(resolveMaterial({ preset }, 'base').useSvgColor).toBe(true)
+    expect(resolveMaterial({ preset, color: undefined }, 'base').useSvgColor).toBe(true)
+    expect(resolveMaterial({ preset, color: '#c00', useSvgColor: true }, 'base').useSvgColor).toBe(true)
+  })
+  it('an explicit color replaces SVG colors in the enamel slot', () => {
+    expect(resolveMaterial({ preset: 'enamel', color: '#c00' }, 'enamel').useSvgColor).toBe(false)
+  })
   it.each([NaN, Infinity, -Infinity])('normalizes nonfinite quality and geometry (%s)', value => {
     const out = resolveOptions({ svg: '', quality: value, outline: value, frame: { padding: value, innerRing: value } })
     expect(out.quality).toBe('auto')

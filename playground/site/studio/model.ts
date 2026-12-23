@@ -1,4 +1,4 @@
-import { defaults, resolveMaterial, type BadgeMode, type BadgeOptions, type EnvironmentPreset, type IdleAnimation, type Interaction, type ToneMapping, type FrameShape, type Material as MaterialSpec, type MaterialPreset, type MaterialSlot, type ProfileShape } from 'badgecraft'
+import { defaults, materials, resolveMaterial, type BadgeMode, type BadgeOptions, type EnvironmentPreset, type IdleAnimation, type Interaction, type ToneMapping, type FrameShape, type Material as MaterialSpec, type MaterialPreset, type MaterialSlot, type ProfileShape } from 'badgecraft'
 import { CDN_ELEMENT, INSTALL } from '../shared/install'
 import { samples, solidGlass } from '../shared/samples'
 import { isArtworkId, recipeArtwork, type ArtworkId } from '../shared/artwork'
@@ -323,6 +323,8 @@ type Material = Record<string, unknown>
 const material = (state: StudioState, slot: MaterialSlot): Material =>
   Object.fromEntries([
     ['preset', state[slot]],
+    // badgecraft 0.4.0, which copied code may load, keeps SVG colours on these presets unless told otherwise.
+    ...(state[`${slot}Color`] && materials[state[slot]].useSvgColor ? [['useSvgColor', false]] : []),
     ...presetKeys[slot].filter((key) => state[key] !== null).map((key) => [key.slice(slot.length).replace(/^./, (letter) => letter.toLowerCase()), state[key]]),
   ])
 
