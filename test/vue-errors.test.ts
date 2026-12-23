@@ -59,6 +59,17 @@ describe('Vue error reporting', () => {
     expect(log).not.toHaveBeenCalled()
   })
 
+  it('logs later errors once an onErrorOnce listener has fired', () => {
+    const listener = vi.fn()
+    const later = new Error('Could not load /missing.svg')
+    const badge = mount({ onErrorOnce: listener })
+    badge.options.onError!(failure)
+    expect(log).not.toHaveBeenCalled()
+    badge.options.onError!(later)
+    expect(listener.mock.calls).toEqual([[failure]])
+    expect(log.mock.calls).toEqual([[later]])
+  })
+
   it('follows listeners added and removed after mount', async () => {
     const listener = vi.fn()
     const current = shallowRef<typeof listener>()
