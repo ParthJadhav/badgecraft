@@ -87,6 +87,8 @@ export function resolveMaterial(input: MaterialInput | undefined, slot: Material
   } else {
     const { preset, ...rest } = value
     spec = { ...(preset ? materials[preset] : {}), ...withoutUndefined(rest) }
+    // A chosen color must not lose to the preset's SVG colors.
+    if (rest.color && rest.useSvgColor === undefined) spec.useSvgColor = false
   }
   const out: ResolvedMaterial = { ...BASE, ...withoutUndefined(spec) }
   const ranges = {
