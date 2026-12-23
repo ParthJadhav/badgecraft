@@ -31,6 +31,10 @@ const material = [String, Object] as PropType<MaterialInput>
 // Booleans default to undefined so the library's own defaults apply.
 const bool = { type: Boolean, default: undefined }
 
+/** Vue accepts a function or nested arrays of them as a listener. An empty array calls nothing. */
+const hasCallback = (listener: unknown): boolean =>
+  Array.isArray(listener) ? listener.some(hasCallback) : typeof listener === 'function'
+
 /**
  * Vue 3 binding for badgecraft.
  *
@@ -89,9 +93,10 @@ export const Badgecraft = defineComponent({
         // A `.once` prop stays set after use. Vue's untyped `emitted` record knows if it has fired,
         // including through a manual `$emit`. Read it before emitting, which updates it.
         const { emitted } = component as { emitted?: Record<string, boolean> | null }
-        const once = listeners?.onErrorOnce && !emitted?.onError
+        const handled =
+          hasCallback(listeners?.onError) || (hasCallback(listeners?.onErrorOnce) && !emitted?.onError)
         emit('error', error)
-        if (!listeners?.onError && !once) console.error(error)
+        if (!handled) console.error(error)
       },
     })
 

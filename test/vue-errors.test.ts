@@ -59,6 +59,22 @@ describe('Vue error reporting', () => {
     expect(log).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['onError', []],
+    ['onErrorOnce', []],
+    ['onError', [[]]],
+  ])('logs the error when %s is %j and holds no callback', (name, handlers) => {
+    mount({ [name]: handlers }).options.onError!(failure)
+    expect(log.mock.calls).toEqual([[failure]])
+  })
+
+  it.each(['onError', 'onErrorOnce'])('leaves the error to callbacks in an %s array', (name) => {
+    const listener = vi.fn()
+    mount({ [name]: [[listener]] }).options.onError!(failure)
+    expect(listener.mock.calls).toEqual([[failure]])
+    expect(log).not.toHaveBeenCalled()
+  })
+
   it('logs later errors once an onErrorOnce listener has fired', () => {
     const listener = vi.fn()
     const later = new Error('Could not load /missing.svg')
