@@ -178,6 +178,36 @@ try {
     }
     return true
   })
+  await check('page styles do not leak into SVG preparation', async () => {
+    const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
+    const svg = '<svg viewBox="0 0 20 20"><rect width="10" height="20"/><rect x="10" width="10" height="20" fill="#e33"/></svg>'
+    const frame = { path: 'M0 0H100V100H0Z', material: 'metal', innerRing: .02, padding: .1 }
+    const pageStyle = document.head.appendChild(document.createElement('style'))
+    for (const framed of [null, frame]) {
+      const prepare = css => {
+        pageStyle.textContent = css
+        return JSON.stringify(prepareSvg(svg, { mode:'auto', color:'#fff', frame: framed, outline:'auto', autoOutline:.012 }, 64))
+      }
+      const expected = prepare('')
+      for (const css of ['body{visibility:hidden}', 'body > *{visibility:hidden !important}', 'body{fill:#36c;stroke:#3c6}']) {
+        if (prepare(css) !== expected) throw new Error(`${css} changed the artwork${framed ? ' (framed)' : ''}`)
+      }
+    }
+    return true
+  })
+  await check('a badge created under a hidden body shows its artwork once revealed', async () => {
+    const svg = '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#e33"/></svg>'
+    document.body.style.visibility = 'hidden'
+    const badges = [null, 'circle'].map(frame => make({ svg, frame, mode: 'cloisonne' }))
+    await Promise.all(badges.map(b => b.ready))
+    document.body.style.visibility = ''
+    await wait(100)
+    // Red enamel in the middle: a blank badge is transparent there, and a bare plate is black.
+    return badges.every(({ canvas }) => {
+      const [r, g, b, a] = canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data
+      return a > 200 && r > g + 40 && r > b + 40
+    })
+  })
   await check('a badge only captures touch gestures when it can be dragged', async () => {
     const touch = interaction => make({ interaction }).canvas.style.touchAction
     return touch('tilt') === 'auto' && touch('none') === 'auto' && touch('drag') === 'none'

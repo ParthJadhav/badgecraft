@@ -415,9 +415,21 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
 
   const host = document.createElement('div')
   host.setAttribute('aria-hidden', 'true')
-  host.style.cssText =
-    'position:fixed;left:-10000px;top:-10000px;width:64px;height:64px;overflow:hidden;opacity:0;pointer-events:none;contain:strict;'
-  host.style.color = options.color
+  // Page styles must not reach the artwork: a body hidden while the page loads would hide every shape.
+  pinStyles(host, {
+    all: 'initial',
+    position: 'fixed',
+    left: '-10000px',
+    top: '-10000px',
+    width: '64px',
+    height: '64px',
+    overflow: 'hidden',
+    visibility: 'visible',
+    opacity: '0',
+    'pointer-events': 'none',
+    contain: 'strict',
+    color: options.color,
+  })
   const shadow = host.attachShadow({ mode: 'open' })
   ;(document.body ?? document.documentElement).appendChild(host)
 
