@@ -1,4 +1,4 @@
-import type { BadgeOptions, MaterialPreset } from 'badgecraft'
+import type { BadgeOptions, MaterialInput, MaterialPreset } from 'badgecraft'
 import { Badgecraft } from 'badgecraft/react'
 import { useEffect, useRef, useState } from 'react'
 import { version } from '../../../package.json'
@@ -49,6 +49,8 @@ function SiteHeader() {
 }
 
 const heroFinishes: MaterialPreset[] = ['gold', 'silver', 'rose-gold', 'black-chrome']
+/** Full gloss mirrors the key light as the badge floats, which turns the butterfly's navy grey. */
+const heroEnamel: MaterialInput = { preset: 'enamel', clearcoat: 0, ior: 1.2 }
 
 function Hero() {
   const [metal, setMetal] = useState<MaterialPreset>('gold')
@@ -74,6 +76,7 @@ function Hero() {
           <Badgecraft
             svg="./butterfly.svg"
             metal={metal}
+            enamel={heroEnamel}
             rim={0.017} /* as wide as the artwork's own outline */
             interaction="drag"
             idle="float"
