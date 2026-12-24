@@ -1,5 +1,5 @@
 import { defaults, framePaths, type FrameShape, type MaterialPreset, type MaterialSlot } from 'badgecraft'
-import { useId, useMemo, useRef } from 'react'
+import { useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { artworks, type ArtworkId, type ArtworkLibrary } from '../shared/artwork'
 import { accentChoices, baseChoices, enamelChoices, environmentChoices, environmentSwatch, frameChoices, label, metalChoices, swatch, withCurrent } from '../shared/finishes'
 import { PasteIcon, UploadIcon } from '../shared/icons'
@@ -22,7 +22,7 @@ export function Inspector({ state, library, error, edit, onFile }: InspectorProp
   return (
     <div className="inspector-scroll">
       <section className="step" aria-labelledby="step-artwork">
-        <StepHeading id="step-artwork" index={1} title="Artwork" detail="Pick an example or bring your own SVG." />
+        <StepHeading id="step-artwork" index={1} title="Artwork" detail="Pick an example or drop in your own SVG." />
         <ArtworkPicker state={state} library={library} error={error} edit={edit} onFile={onFile} />
       </section>
       <section className="step" aria-labelledby="step-finish">
@@ -57,6 +57,7 @@ const svgDataUrl = (source: string) => `data:image/svg+xml;charset=utf-8,${encod
 function ArtworkPicker({ state, library, error, edit, onFile }: InspectorProps) {
   const fileInput = useRef<HTMLInputElement>(null)
   const pasteId = useId()
+  const [pasteOpen, setPasteOpen] = useState(false)
   const customPreview = useMemo(() => (state.custom && !error ? svgDataUrl(state.custom) : null), [state.custom, error])
   const choose = (artwork: ArtworkId | 'custom') => edit({ artwork }, 'artwork')
   return (
@@ -82,7 +83,9 @@ function ArtworkPicker({ state, library, error, edit, onFile }: InspectorProps) 
         <button type="button" className="btn artwork-upload" onClick={() => fileInput.current?.click()}>
           <UploadIcon /> Upload SVG
         </button>
-        <span className="artwork-drop-hint">or drop it anywhere</span>
+        <button type="button" className="btn btn-ghost artwork-paste" aria-expanded={pasteOpen} aria-controls={`${pasteId}-field`} onClick={() => setPasteOpen(!pasteOpen)}>
+          <PasteIcon /> {state.artwork === 'custom' ? 'Edit SVG code' : 'Paste SVG code'}
+        </button>
         <input
           ref={fileInput}
           id="svg-file"
@@ -98,8 +101,7 @@ function ArtworkPicker({ state, library, error, edit, onFile }: InspectorProps) 
         />
       </div>
       {error && <p className="field-error" role="alert" id="artwork-error">{error}{state.artwork === 'custom' ? ' Your last good preview is still shown.' : ''}</p>}
-      <details className="paste">
-        <summary><PasteIcon width={14} height={14} /> {state.artwork === 'custom' ? 'Edit SVG code' : 'Paste SVG code'}</summary>
+      <div className="paste" id={`${pasteId}-field`} hidden={!pasteOpen}>
         <label htmlFor={pasteId} className="sr-only">SVG source</label>
         <textarea
           id={pasteId}
@@ -111,7 +113,7 @@ function ArtworkPicker({ state, library, error, edit, onFile }: InspectorProps) 
           aria-describedby={error ? 'artwork-error' : undefined}
           onChange={(event) => edit({ custom: event.currentTarget.value, artwork: 'custom', customName: 'Pasted SVG' }, 'custom')}
         />
-      </details>
+      </div>
     </>
   )
 }
@@ -139,13 +141,20 @@ function FinishControls({ state, library, edit }: Pick<InspectorProps, 'state' |
       </button>
       <Swatches name="metal" label="Metal" value={state.metal} choices={materialChoices(withCurrent(metalChoices, state.metal))} onChange={(preset) => edit(choosePreset('metal', preset), 'metal')} note={isCustomized(state, 'metal') ? customNote : null} />
       <Swatches name="enamel" label="Enamel" value={state.enamel} choices={materialChoices(withCurrent(enamelChoices, state.enamel))} onChange={(preset) => edit(choosePreset('enamel', preset), 'enamel')} note={isCustomized(state, 'enamel') ? customNote : null} />
-      <div className="base-row">
-        <Swatches name="base" label="Backplate" value={state.base} choices={materialChoices(withCurrent(baseChoices, state.base))} onChange={(preset) => edit(choosePreset('base', preset), 'base')} />
-        <label className="color-well" title="Custom backplate colour">
-          <span className="sr-only">Backplate colour</span>
-          <input type="color" name="baseColor" value={baseColor} onChange={(event) => edit({ baseColor: event.currentTarget.value }, 'baseColor')} />
-        </label>
-      </div>
+      <Swatches
+        name="base"
+        label="Backplate"
+        value={state.base}
+        choices={materialChoices(withCurrent(baseChoices, state.base))}
+        onChange={(preset) => edit(choosePreset('base', preset), 'base')}
+        note={isCustomized(state, 'base') ? customNote : null}
+        extra={
+          <label className={state.baseColor === null ? 'color-well' : 'color-well is-picked'} style={{ '--picked': state.baseColor } as CSSProperties} title="Custom backplate colour">
+            <span className="sr-only">Backplate colour</span>
+            <input type="color" name="baseColor" value={baseColor} onChange={(event) => edit({ baseColor: event.currentTarget.value }, 'baseColor')} />
+          </label>
+        }
+      />
       <Segmented
         name="frame"
         label="Frame"

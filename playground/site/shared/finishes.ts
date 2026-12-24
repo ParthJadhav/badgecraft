@@ -26,11 +26,15 @@ export function swatch(name: MaterialPreset): string {
   if (material.useSvgColor) {
     const sheen = material.flakes ? 'radial-gradient(circle at 30% 30%, #fff8 0 1px, transparent 2px) 0 0/6px 6px, ' : ''
     const gloss = (material.roughness ?? 0.4) < 0.4 ? 'radial-gradient(circle at 32% 26%, #ffffffb0, transparent 38%), ' : ''
-    return `${sheen}${gloss}${artworkColors}`
+    // Metallic paint deepens towards the edge; a matte coat veils the colours evenly.
+    const depth = (material.metalness ?? 0) > 0.5 ? 'radial-gradient(circle at 40% 34%, transparent 30%, #0000008c 100%), ' : ''
+    const veil = (material.roughness ?? 0.4) > 0.5 ? 'linear-gradient(#ffffff3d, #ffffff3d), ' : ''
+    return `${sheen}${gloss}${depth}${veil}${artworkColors}`
   }
   if ((material.metalness ?? 0) >= 1) {
-    const brushed = material.brushed ? 'repeating-radial-gradient(circle, #ffffff14 0 1px, transparent 1px 3px), ' : ''
-    return `${brushed}radial-gradient(circle at 32% 26%, #ffffff 0, ${tint} 30%, color-mix(in oklab, ${tint}, #000 45%) 78%, color-mix(in oklab, ${tint}, #fff 10%) 100%)`
+    const brushed = material.brushed ? 'repeating-radial-gradient(circle, #00000033 0 1px, transparent 1px 3px), ' : ''
+    const highlight = (material.roughness ?? 0.4) > 0.4 ? `color-mix(in oklab, ${tint}, #fff 40%)` : '#ffffff'
+    return `${brushed}radial-gradient(circle at 32% 26%, ${highlight} 0, ${tint} 30%, color-mix(in oklab, ${tint}, #000 45%) 78%, color-mix(in oklab, ${tint}, #fff 10%) 100%)`
   }
   return `radial-gradient(circle at 32% 26%, color-mix(in oklab, ${tint}, #fff 35%) 0, ${tint} 45%, color-mix(in oklab, ${tint}, #000 30%) 100%)`
 }
