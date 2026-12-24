@@ -72,12 +72,12 @@ function Hero() {
         <div className="hero-glow" aria-hidden="true" />
         <div className="hero-badge">
           <Badgecraft
-            svg="./logos/google.svg"
+            svg="./butterfly.svg"
             metal={metal}
             interaction="drag"
             idle="float"
             size="100%"
-            alt={`Google logo badge in ${label(metal).toLowerCase()}`}
+            alt={`Butterfly badge in ${label(metal).toLowerCase()}`}
             onReady={markReady}
           />
         </div>
