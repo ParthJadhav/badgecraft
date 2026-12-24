@@ -162,7 +162,8 @@ try {
       ],
       'xml:space on the root': [
         '<svg viewBox="0 0 40 20" xml:space="preserve"><text y="16" font-size="16" fill="#e33">H    H</text></svg>',
-        '<svg viewBox="0 0 40 20"><text y="16" font-size="16" fill="#e33" xml:space="preserve">H    H</text></svg>',
+        // Chrome only applies xml:space on the text itself, so the equivalent keeps it on an ancestor.
+        '<svg viewBox="0 0 40 20"><g xml:space="preserve"><text y="16" font-size="16" fill="#e33">H    H</text></g></svg>',
       ],
     }
     for (const [name, sources] of Object.entries(pairs)) for (const framed of [null, frame]) {
