@@ -148,6 +148,23 @@ try {
         '<svg width="25.4mm" height="1in"><rect width="96" height="96" fill="#36c"/><circle cx="48" cy="48" r="30" fill="#e33"/></svg>',
         '<svg viewBox="0 0 96 96"><rect width="96" height="96" fill="#36c"/><circle cx="48" cy="48" r="30" fill="#e33"/></svg>',
       ],
+      'Inkscape attributes on the root': [
+        '<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" viewBox="0 0 20 20" inkscape:version="1.4" sodipodi:docname="logo.svg"><rect width="20" height="20" fill="#e33"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#e33"/></svg>',
+      ],
+      'a prefixed attribute on <use>': [
+        '<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 20 20"><defs><rect id="s" width="10" height="20" fill="#e33"/></defs><use href="#s" x="10" inkscape:label="Bar"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect x="10" width="10" height="20" fill="#e33"/></svg>',
+      ],
+      'a prefixed attribute on <symbol>': [
+        '<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 20 20"><symbol id="s" viewBox="0 0 20 20" inkscape:label="Bar"><rect x="10" width="10" height="20" fill="#e33"/></symbol><use href="#s"/></svg>',
+        '<svg viewBox="0 0 20 20"><rect x="10" width="10" height="20" fill="#e33"/></svg>',
+      ],
+      'xml:space on the root': [
+        '<svg viewBox="0 0 40 20" xml:space="preserve"><text y="16" font-size="16" fill="#e33">H    H</text></svg>',
+        // Chrome only applies xml:space on the text itself, so the equivalent keeps it on an ancestor.
+        '<svg viewBox="0 0 40 20"><g xml:space="preserve"><text y="16" font-size="16" fill="#e33">H    H</text></g></svg>',
+      ],
     }
     for (const [name, sources] of Object.entries(pairs)) for (const framed of [null, frame]) {
       const [actual, expected] = sources.map(svg => prepareSvg(svg, { mode:'auto', color:'#fff', frame: framed, outline:'auto', autoOutline:.012 }, size))

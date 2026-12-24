@@ -117,6 +117,11 @@ function hrefOf(el: Element): string | null {
   return el.getAttribute('href') ?? el.getAttributeNS(XLINK_NS, 'href')
 }
 
+/** Copy an attribute with its namespace, or "inkscape:label" would serialize with an undeclared prefix. */
+function copyAttribute(to: Element, attr: Attr): void {
+  to.setAttributeNS(attr.namespaceURI, attr.name, attr.value)
+}
+
 /** Replace <use> with real copies so every instance can be styled independently. */
 function inlineUses(root: Element): void {
   // Copies keep their ids so "#id" CSS still matches them. Look targets up
@@ -139,7 +144,7 @@ function inlineUses(root: Element): void {
       const group = doc.createElementNS(SVG_NS, 'g')
       for (const attr of [...use.attributes]) {
         if (['href', 'xlink:href', 'x', 'y', 'width', 'height', 'transform'].includes(attr.name)) continue
-        group.setAttribute(attr.name, attr.value)
+        copyAttribute(group, attr)
       }
       const transform = `${use.getAttribute('transform') ?? ''} translate(${x} ${y})`.trim()
       group.setAttribute('transform', transform)
@@ -147,7 +152,7 @@ function inlineUses(root: Element): void {
         const inner = doc.createElementNS(SVG_NS, 'svg')
         // The symbol's own presentation (fill, stroke, class, style) is inherited by its children.
         for (const attr of [...target.attributes]) {
-          if (!/^(x|y|width|height|refX|refY)$/.test(attr.name)) inner.setAttribute(attr.name, attr.value)
+          if (!/^(x|y|width|height|refX|refY)$/.test(attr.name)) copyAttribute(inner, attr)
         }
         inner.setAttribute('width', use.getAttribute('width') ?? target.getAttribute('width') ?? '100%')
         inner.setAttribute('height', use.getAttribute('height') ?? target.getAttribute('height') ?? '100%')
@@ -227,7 +232,7 @@ function nestArtwork(user: Element, userBox: Box, [x, y, width, height]: Box): E
   const inner = user.ownerDocument.createElementNS(SVG_NS, 'svg')
   for (const attr of [...user.attributes]) {
     if (/^(xmlns(:.*)?|width|height|x|y|viewBox|preserveAspectRatio|version|baseProfile)$/.test(attr.name)) continue
-    inner.setAttribute(attr.name, attr.value)
+    copyAttribute(inner, attr)
   }
   // Set as styles too: a page-sized "width: 1em" on the artwork's root would
   // otherwise win over the attributes and shrink the nested viewport.
