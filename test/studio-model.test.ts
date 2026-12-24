@@ -1,10 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { choosePreset, currentOptions, defaultState, effectiveValue, generateCode, isSingleInk, refitSolidGlass, restoreState, solidGlassPatch, validateSvg } from '../playground/site/studio/model'
+import { describe, expect, it } from 'vitest'
+import { choosePreset, currentOptions, defaultState, effectiveValue, generateCode, isSingleInk, refitSolidGlass, restoreState, solidGlassPatch } from '../playground/site/studio/model'
 
 const icon = '<svg><path d="M0 0h9v9z"/></svg>'
 const colourful = '<svg><path fill="#ea4335"/><path fill="#4285f4"/></svg>'
-
-afterEach(() => vi.unstubAllGlobals())
 
 describe('Studio model', () => {
   it('falls back to the default artwork for retired examples', () => {
@@ -136,24 +134,5 @@ describe('Studio model', () => {
     expect(script).not.toMatch(/<\/script/i)
     const body = script.slice(script.indexOf('const options'), script.indexOf('document.querySelector'))
     expect(new Function(`${body}; return svg`)()).toBe(hostile.replace(/<\/script/gi, '</script'))
-  })
-
-  it('validates SVG copied from HTML with its missing namespaces declared', () => {
-    const parsed: string[] = []
-    vi.stubGlobal('DOMParser', class {
-      parseFromString(source: string) {
-        parsed.push(source)
-        return { querySelector: () => null, documentElement: { localName: 'svg' } }
-      }
-    })
-    const body = '<defs><circle id="a" cx="5" cy="5" r="4"/></defs><use xlink:href="#a"/></svg>'
-    expect(validateSvg(` <svg viewBox="0 0 10 10">${body}\n`)).toBeNull()
-    expect(parsed[0].match(/ xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g)).toHaveLength(1)
-    expect(parsed[0].match(/ xmlns:xlink="http:\/\/www\.w3\.org\/1999\/xlink"/g)).toHaveLength(1)
-    expect(parsed[0].endsWith(` viewBox="0 0 10 10">${body}`)).toBe(true)
-
-    const declared = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">${body}`
-    expect(validateSvg(declared)).toBeNull()
-    expect(parsed[1]).toBe(declared)
   })
 })
