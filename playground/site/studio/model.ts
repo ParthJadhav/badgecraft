@@ -3,6 +3,7 @@ import { CDN_ELEMENT, INSTALL } from '../shared/install'
 import { samples, solidGlass } from '../shared/samples'
 import { isArtworkId, recipeArtwork, type ArtworkId } from '../shared/artwork'
 import { environmentChoices, frameChoices, presetNames } from '../shared/finishes'
+import { ensureNamespaces } from '../../../src/svg/prepare'
 
 export const MAX_SVG_BYTES = 1024 * 1024
 export const SVG_TOO_LARGE = 'Choose an SVG smaller than 1 MB.'
@@ -312,7 +313,7 @@ export function validateSvg(source: string): string | null {
   const trimmed = source.trim()
   if (!trimmed) return 'Paste SVG markup or import an .svg file to see your badge.'
   if (new Blob([trimmed]).size > MAX_SVG_BYTES) return SVG_TOO_LARGE
-  const parsed = new DOMParser().parseFromString(trimmed, 'image/svg+xml')
+  const parsed = new DOMParser().parseFromString(ensureNamespaces(trimmed), 'image/svg+xml')
   if (parsed.querySelector('parsererror') || parsed.documentElement.localName !== 'svg') {
     return 'This SVG could not be read. Check that it has a complete <svg>…</svg> element.'
   }

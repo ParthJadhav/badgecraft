@@ -251,6 +251,21 @@ try {
   await exportEnabled(page)
   check('valid import recovers after errors', await page.locator('#artwork-error').count() === 0)
 
+  // SVG copied from a web page often omits the namespaces that XML requires.
+  const copied = '<svg viewBox="0 0 10 10"><defs><circle id="a" cx="5" cy="5" r="4"/></defs><use xlink:href="#a"/></svg>'
+  const beforeCopied = await page.locator('#hero canvas').evaluate((canvas) => canvas.toDataURL())
+  await page.getByText('Edit SVG code').click()
+  await page.locator('[name=custom]').fill(copied)
+  check('SVG copied from a web page is accepted', await page.locator('#artwork-error').count() === 0 && await page.locator('#png').isEnabled() && await page.getByRole('button', { name: 'Get code' }).isEnabled())
+  check('SVG copied from a web page reaches the preview', await waitForCanvasPixels(page, '#hero canvas', beforeCopied, 'change'))
+  check('pasted markup is kept as written', await page.locator('[name=custom]').inputValue() === copied)
+  check('SVG copied from a web page has a thumbnail', await page.locator('.artwork-custom img').evaluate((image) => image.decode().then(() => true, () => false)))
+  await page.locator('[name=custom]').fill(copied.replace('</svg>', ''))
+  await page.locator('#artwork-error').waitFor({ state: 'visible' })
+  check('incomplete SVG without namespaces is still rejected', await page.locator('#png').isDisabled())
+  await page.locator('[name=custom]').fill(artwork)
+  await exportEnabled(page)
+
   for (const size of [512, 1024, 2048]) {
     await page.locator('#export-size').selectOption(String(size))
     const downloadPromise = page.waitForEvent('download')
