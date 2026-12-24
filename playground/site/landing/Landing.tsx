@@ -74,6 +74,7 @@ function Hero() {
           <Badgecraft
             svg="./butterfly.svg"
             metal={metal}
+            rim={0.017} /* as wide as the artwork's own outline */
             interaction="drag"
             idle="float"
             size="100%"

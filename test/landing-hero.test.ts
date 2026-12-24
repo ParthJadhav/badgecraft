@@ -13,5 +13,8 @@ it('leads the landing page with the butterfly badge', () => {
   const [first] = renderToStaticMarkup(createElement(Landing)).match(/<img[^>]*data-badge[^>]*>/) ?? []
   expect(first).toContain('data-badge="./butterfly.svg"')
   expect(first).toContain('alt="Butterfly badge in gold"')
-  expect(readFileSync(new URL('../playground/public/butterfly.svg', import.meta.url), 'utf8')).toMatch(/^<svg [^]*<\/svg>\s*$/)
+  const artwork = readFileSync(new URL('../playground/public/butterfly.svg', import.meta.url), 'utf8')
+  expect(artwork).toMatch(/^<svg [^]*<\/svg>\s*$/)
+  // The moons, stars and beads of the README's butterfly are raised metal, so they follow the chosen finish.
+  expect(artwork).toMatch(/data-material="metal" data-relief="raised"/)
 })
