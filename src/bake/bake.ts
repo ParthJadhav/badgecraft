@@ -67,6 +67,9 @@ const TUBE_ASPECT = 0.6
 /** Shape of a pillow's foot: 0.5 meets the floor vertically, 1 meets it at a slope. */
 const PILLOW_FOOT = 0.6
 
+/** Lowest alpha whose colour is trusted: below it, canvas colours are mostly rounding noise. */
+const MIN_COLOR_ALPHA = 8
+
 /** Wire cross-sections, as `profileCurve` kinds. */
 export const profileKinds = { round: 0, soft: 1, chamfer: 2, pillow: 3 } as const satisfies Record<ProfileShape, number>
 
@@ -186,6 +189,22 @@ function localHalfWidth(
     }
   }
   return out
+}
+
+/**
+ * Whether a pixel lies inside a translucent region, so its faint colour is the
+ * artwork's own. Full coverage alone does not show that: a wire also covers the
+ * antialiased edge of the fill below it, where the colour fades out next door.
+ */
+function insideTranslucent(albedo: Pixels, union: Float32Array, size: number, i: number): boolean {
+  if (union[i] < 1) return false
+  const x = i % size
+  const y = (i - x) / size
+  if (x === 0 || y === 0 || x === size - 1 || y === size - 1) return false
+  for (let row = i - size; row <= i + size; row += size) {
+    for (let j = row - 1; j <= row + 1; j++) if (albedo[j * 4 + 3] < MIN_COLOR_ALPHA) return false
+  }
+  return true
 }
 
 export function bake(input: BakeInput): BakeOutput {
@@ -343,15 +362,16 @@ export function bake(input: BakeInput): BakeOutput {
   // Albedo: dilate colours into transparent space so filtering never pulls in black.
   const albedo = new Uint8Array(n * 4)
   const seeds = new Float32Array(n)
-  let seedCount = 0
+  let hasOpaque = false
   for (let i = 0; i < n; i++) {
     const opaque = input.albedo[i * 4 + 3] >= 128
-    seeds[i] = opaque ? 0 : INF
-    if (opaque) seedCount++
+    seeds[i] = opaque || insideTranslucent(input.albedo, union, size, i) ? 0 : INF
+    if (opaque) hasOpaque = true
   }
-  const nearest = seedCount > 0 ? edt2dNearest(seeds, size, size) : null
+  const nearest = hasOpaque ? edt2dNearest(seeds, size, size) : null
   for (let i = 0; i < n; i++) {
-    const src = input.albedo[i * 4 + 3] >= 128 || !nearest ? i : nearest[i]
+    // A seed is its own nearest seed, so it keeps its colour.
+    const src = nearest ? nearest[i] : i
     if (nearest || input.albedo[i * 4 + 3] > 0) {
       albedo[i * 4] = input.albedo[src * 4]
       albedo[i * 4 + 1] = input.albedo[src * 4 + 1]
