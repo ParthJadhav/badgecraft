@@ -21,8 +21,22 @@ interface ChoiceGroupProps<T extends string> {
   note?: ReactNode
 }
 
+/** Alternative button labels: the width fits the longest, and only the current one is seen and read out. */
+export function ButtonLabel({ labels, current }: { labels: string[]; current: string }) {
+  return (
+    <span className="btn-label">
+      {labels.map((text) => <span key={text} className={text === current ? undefined : 'is-idle'}>{text}</span>)}
+    </span>
+  )
+}
+
+interface SwatchesProps<T extends string> extends ChoiceGroupProps<T> {
+  /** Follows the last swatch. */
+  extra?: ReactNode
+}
+
 /** Round material swatches with the selected name in the heading. */
-export function Swatches<T extends string>({ name, label, value, choices, onChange, note }: ChoiceGroupProps<T>) {
+export function Swatches<T extends string>({ name, label, value, choices, onChange, note, extra }: SwatchesProps<T>) {
   const current = choices.find((choice) => choice.value === value)
   return (
     <fieldset className="control">
@@ -38,6 +52,7 @@ export function Swatches<T extends string>({ name, label, value, choices, onChan
             <span className="sr-only">{choice.label}</span>
           </label>
         ))}
+        {extra}
       </div>
     </fieldset>
   )

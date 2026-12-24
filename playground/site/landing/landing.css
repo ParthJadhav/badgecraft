@@ -112,9 +112,13 @@ html { scroll-behavior: smooth; scroll-padding-top: 80px; }
 .site-footer nav a:hover { color: var(--text); }
 
 @media (max-width: 960px) {
-  .hero { grid-template-columns: minmax(0, 1fr); padding: 40px 0 64px; gap: 32px; }
-  .hero-copy { text-align: center; display: grid; justify-items: center; }
-  .hero-actions { justify-content: center; }
+  /* The copy dissolves into the hero grid, so the badge can follow the headline. */
+  .hero { grid-template-columns: minmax(0, 1fr); padding: 40px 0 64px; gap: 0; justify-items: center; text-align: center; }
+  .hero-copy { display: contents; }
+  .hero-visual { order: 1; width: 100%; margin-top: 8px; }
+  .hero-lede { order: 2; margin-top: 24px; }
+  .hero-actions { order: 3; justify-content: center; margin-top: 28px; }
+  .hero-meta { order: 4; }
   .hero-badge { width: min(100%, 360px); }
   .steps { grid-template-columns: minmax(0, 1fr); }
   .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -124,6 +128,14 @@ html { scroll-behavior: smooth; scroll-padding-top: 80px; }
 @media (max-width: 600px) {
   .container { width: calc(100% - 32px); }
   .site-nav > a:not(.btn):not(.site-nav-icon) { display: none; }
+  .hero { padding-top: 28px; }
+  .eyebrow { margin-bottom: 16px; }
+  /* Leaves page to scroll by on both sides: a finger on the badge spins it. */
+  .hero-badge { width: 260px; }
+  /* The badge's canvas has its own clear space. Without more around it, the main
+     button stays on the first screen even where the headline takes three lines. */
+  .hero-visual { gap: 4px; margin-top: 0; }
+  .hero-finishes > div { display: grid; grid-template-columns: repeat(2, auto); justify-content: center; }
   .hero-lede { font-size: 16.5px; }
   .hero-actions { flex-direction: column; align-items: stretch; width: 100%; }
   .install-chip { justify-content: center; }

@@ -56,7 +56,7 @@ export function Stage({ state, library, dropActive, onRenderError }: StageProps)
       <div className="stage-top">
         <span className="stage-name">{name}</span>
         <div className="stage-actions">
-          <button type="button" className="btn btn-ghost stage-grid" aria-label="Transparency grid" title="Transparency grid" aria-pressed={grid} onClick={() => setGrid(!grid)}>
+          <button type="button" className="btn btn-ghost btn-icon stage-grid" aria-label="Transparency grid" title="Transparency grid" aria-pressed={grid} onClick={() => setGrid(!grid)}>
             <span aria-hidden="true" />
           </button>
           <button type="button" className="btn btn-ghost stage-theme" aria-label={light ? 'Dark backdrop' : 'Light backdrop'} onClick={() => setLight(!light)}>

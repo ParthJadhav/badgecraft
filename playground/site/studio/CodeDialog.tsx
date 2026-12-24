@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { FrameworkIcon } from '../shared/framework-icons'
 import { copyText } from '../shared/hooks'
 import { CheckIcon, CloseIcon, CopyIcon } from '../shared/icons'
+import { ButtonLabel } from './controls'
 import { codeFormats, generateCode, type CodeFormat, type StudioState } from './model'
 
 interface CodeDialogProps {
@@ -80,7 +81,7 @@ export function CodeDialog({ open, state, source, onClose, notify }: CodeDialogP
               <span>{current.file}</span>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => copy(code, 'code', pre.current)}>
                 {copied === 'code' ? <CheckIcon /> : <CopyIcon />}
-                {copied === 'code' ? 'Copied' : 'Copy code'}
+                <ButtonLabel labels={['Copy code', 'Copied']} current={copied === 'code' ? 'Copied' : 'Copy code'} />
               </button>
             </div>
             <pre ref={pre} className="code" id="code" tabIndex={0} aria-label="Generated code">{code}</pre>

@@ -4,6 +4,7 @@ import type { ArtworkLibrary } from '../shared/artwork'
 import { isMac } from '../shared/hooks'
 import { CheckIcon, CodeIcon, DownloadIcon, Logo, RedoIcon, UndoIcon } from '../shared/icons'
 import { CodeDialog } from './CodeDialog'
+import { ButtonLabel } from './controls'
 import { exportPng } from './export-png'
 import { artworkSource, createHistory, historyReducer } from './history'
 import { Inspector, type Edit } from './Inspector'
@@ -202,7 +203,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
           </button>
           <div className="split">
             <button type="button" className="btn btn-primary" id="png" onClick={download} disabled={blocked || exporting}>
-              <DownloadIcon /> <span>{exporting ? 'Rendering…' : 'Download PNG'}</span>
+              <DownloadIcon /> <ButtonLabel labels={['Download PNG', 'Rendering…']} current={exporting ? 'Rendering…' : 'Download PNG'} />
             </button>
             <label className="split-select">
               <span className="sr-only">PNG size</span>

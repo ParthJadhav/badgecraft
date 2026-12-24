@@ -48,7 +48,7 @@ img, svg { display: block; }
   border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text);
   font-size: 13.5px; font-weight: 550; letter-spacing: -0.005em; line-height: 1;
   text-decoration: none; cursor: pointer; white-space: nowrap; user-select: none;
-  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease), transform 120ms var(--ease);
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease), opacity 160ms var(--ease), transform 120ms var(--ease);
 }
 .btn:hover:not(:disabled) { background: var(--surface-3); border-color: rgb(255 255 255 / 0.22); }
 .btn:active:not(:disabled) { transform: scale(0.97); }

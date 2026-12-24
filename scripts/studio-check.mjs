@@ -232,7 +232,10 @@ try {
   await page.reload(); await ready(page)
   check('reload restores imported artwork and material settings', await page.locator('[name=custom]').inputValue() === artwork && await radio(page, 'metal', 'brushed-gold').isChecked())
   const previousPreview = await page.locator('#hero canvas').evaluate((canvas) => canvas.toDataURL())
-  await page.getByText('Edit SVG code').click()
+  const paste = page.getByRole('button', { name: 'Edit SVG code' })
+  check('the paste field starts closed', await paste.getAttribute('aria-expanded') === 'false' && !(await page.locator('[name=custom]').isVisible()))
+  await paste.click()
+  check('the paste button opens its field', await paste.getAttribute('aria-expanded') === 'true' && await page.locator('[name=custom]').isVisible())
   await page.locator('[name=custom]').fill('<svg><broken>')
   await page.locator('#artwork-error').waitFor({ state: 'visible' })
   check('invalid SVG gives a visible error and disables actions', await page.getByRole('button', { name: 'Get code' }).isDisabled() && await page.locator('#png').isDisabled())
@@ -277,6 +280,8 @@ try {
   }
 
   await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  const [notice, spin] = await Promise.all(['.toast', '.stage-dock .stage-actions'].map((selector) => page.locator(selector).boundingBox()))
+  check('notices stay clear of Spin and Glint', notice.y + notice.height <= spin.y)
   check('reset restores the default recipe', await radio(page, 'artwork', 'google').isChecked() && await radio(page, 'metal', 'gold').isChecked())
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
   check('reset can be undone from its notice', await radio(page, 'artwork', 'custom').isChecked() && await page.locator('[name=custom]').inputValue() === artwork)
@@ -292,6 +297,14 @@ try {
   await page.screenshot({ path: `${artifactDir}/mobile.png`, fullPage: true })
   await page.goto(`${base}/index.html`); await ready(page)
   check('mobile landing page has no horizontal overflow', await page.evaluate(() => document.documentElement.scrollWidth === innerWidth))
+  const actionOnFirstScreen = async () => {
+    const [badge, action] = await Promise.all(['.hero-badge', '.hero-actions .btn-primary'].map((selector) => page.locator(selector).boundingBox()))
+    return badge.y + badge.height < action.y && action.y + action.height <= 844
+  }
+  check('mobile landing page shows the badge, then the main action, on the first screen', await actionOnFirstScreen())
+  // Wider system fonts wrap the headline onto a third line at this width.
+  await page.addStyleTag({ content: '.hero h1 { max-width: 320px }' })
+  check('the main action stays on the first screen under a three-line headline', await page.locator('.hero h1').evaluate((h1) => h1.offsetHeight > 100) && await actionOnFirstScreen())
 
   const storagePage = await context.newPage()
   await storagePage.addInitScript(() => {
