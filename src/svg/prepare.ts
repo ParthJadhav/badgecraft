@@ -60,7 +60,7 @@ export interface PreparedSvg {
 }
 
 /** Make loosely written SVG parseable as XML (missing namespaces are common in the wild). */
-function ensureNamespaces(source: string): string {
+export function ensureNamespaces(source: string): string {
   return source.replace(/<svg\b[^>]*>/i, (tag) => {
     let out = tag
     if (!/\sxmlns\s*=/.test(out)) out = out.replace(/<svg/i, `<svg xmlns="${SVG_NS}"`)

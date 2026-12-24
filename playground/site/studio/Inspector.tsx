@@ -6,6 +6,7 @@ import { PasteIcon, UploadIcon } from '../shared/icons'
 import { ColorField, Disclosure, Range, Segmented, Swatches, Switch } from './controls'
 import { artworkSource } from './history'
 import { choosePreset, effectiveValue, frostRange, isCustomized, labeledChoices, presetKeys, ranges, solidGlassPatch, type PresetKey, type RangeField, type StudioState } from './model'
+import { ensureNamespaces } from '../../../src/svg/prepare'
 
 export type Edit = (patch: Partial<StudioState>, key: string) => void
 
@@ -51,7 +52,7 @@ function StepHeading({ id, index, title, detail }: { id: string; index: number; 
   )
 }
 
-const svgDataUrl = (source: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`
+const svgDataUrl = (source: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(ensureNamespaces(source))}`
 
 function ArtworkPicker({ state, library, error, edit, onFile }: InspectorProps) {
   const fileInput = useRef<HTMLInputElement>(null)
