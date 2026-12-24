@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bake, fillHoles, profileCurve } from '../src/bake/bake'
+import { bake, type BakeInput, fillHoles, profileCurve } from '../src/bake/bake'
 import { edt2d, edt2dNearest, INF, insideDistance, signedDistance } from '../src/bake/edt'
 import { embossedBadge } from './fixtures/bake-cases'
 import { params, ringBadge } from './fixtures/bake-input'
@@ -193,5 +193,62 @@ describe('bake', () => {
     const c = size / 2
     const edge = Math.round(c + size * 0.335)
     expect(rimmed.weights[(c * size + edge) * 4]).toBeGreaterThan(200)
+  })
+})
+
+describe('albedo colours', () => {
+  const size = 32
+  const middle = size / 2
+  const blue = [20, 40, 230]
+  const red = [230, 30, 20]
+
+  /** Bakes a square painted column by column, as enamel or wire, with an empty 4px margin. */
+  function bakeColumns(paint: (x: number) => { rgba: number[]; wire?: boolean }) {
+    const n = size * size
+    const input: BakeInput = {
+      size,
+      roles: new Uint8Array(n * 4),
+      slotsA: new Uint8Array(n * 4),
+      slotsB: new Uint8Array(n * 4),
+      albedo: new Uint8Array(n * 4),
+      params: { ...params, rim: 0, fillHoles: false },
+    }
+    for (let y = 4; y < size - 4; y++) {
+      for (let x = 4; x < size - 4; x++) {
+        const at = (y * size + x) * 4
+        const { rgba, wire } = paint(x)
+        input.roles.set(wire ? [255, 255, 0] : [0, 255, 255], at)
+        input.slotsB.set(wire ? [255, 0, 255] : [0, 255, 0], at)
+        input.albedo.set(rgba, at)
+      }
+    }
+    const { albedo } = bake(input)
+    return (x: number, y: number) => [...albedo.subarray((y * size + x) * 4, (y * size + x) * 4 + 3)]
+  }
+
+  it('keeps the colour of a translucent region beside an opaque one', () => {
+    const color = bakeColumns((x) => ({ rgba: x < middle ? [...blue, 255] : [...red, 102] }))
+    for (let x = 4; x < size - 4; x++) expect(color(x, middle)).toEqual(x < middle ? blue : red)
+    // Each side of the empty margin continues the colour next to it.
+    expect(color(0, middle)).toEqual(blue)
+    expect(color(0, 0)).toEqual(blue)
+    expect(color(size - 1, middle)).toEqual(red)
+    expect(color(size - 1, size - 1)).toEqual(red)
+  })
+
+  it('fills an antialiased edge under a wire from the nearest fill', () => {
+    const fringe = [90, 200, 60]
+    const color = bakeColumns((x) => {
+      if (x < middle) return { rgba: [...blue, 255] }
+      return { rgba: x === middle ? [...fringe, 100] : [0, 0, 0, 0], wire: true }
+    })
+    for (let x = 0; x < size; x++) expect(color(x, middle)).toEqual(blue)
+  })
+
+  it('leaves empty space white when every region is translucent', () => {
+    const color = bakeColumns((x) => ({ rgba: x < middle ? [...blue, 102] : [...red, 102] }))
+    expect(color(middle - 1, middle)).toEqual(blue)
+    expect(color(middle, middle)).toEqual(red)
+    expect(color(0, 0)).toEqual([255, 255, 255])
   })
 })
