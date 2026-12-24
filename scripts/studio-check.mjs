@@ -297,8 +297,14 @@ try {
   await page.screenshot({ path: `${artifactDir}/mobile.png`, fullPage: true })
   await page.goto(`${base}/index.html`); await ready(page)
   check('mobile landing page has no horizontal overflow', await page.evaluate(() => document.documentElement.scrollWidth === innerWidth))
-  const [heroBadge, heroAction] = await Promise.all(['.hero-badge', '.hero-actions .btn-primary'].map((selector) => page.locator(selector).boundingBox()))
-  check('mobile landing page shows the badge, then the main action, on the first screen', heroBadge.y + heroBadge.height < heroAction.y && heroAction.y + heroAction.height <= 844)
+  const actionOnFirstScreen = async () => {
+    const [badge, action] = await Promise.all(['.hero-badge', '.hero-actions .btn-primary'].map((selector) => page.locator(selector).boundingBox()))
+    return badge.y + badge.height < action.y && action.y + action.height <= 844
+  }
+  check('mobile landing page shows the badge, then the main action, on the first screen', await actionOnFirstScreen())
+  // Wider system fonts wrap the headline onto a third line at this width.
+  await page.addStyleTag({ content: '.hero h1 { max-width: 320px }' })
+  check('the main action stays on the first screen under a three-line headline', await page.locator('.hero h1').evaluate((h1) => h1.offsetHeight > 100) && await actionOnFirstScreen())
 
   const storagePage = await context.newPage()
   await storagePage.addInitScript(() => {
