@@ -215,6 +215,7 @@ export function solidGlassPatch(state: Pick<StudioState, 'frame' | 'color'>, sou
 
 /** After an edit, fit the solid glass look to the new artwork unless it was customised. */
 export function refitSolidGlass(before: StudioState, beforeSource: string, after: StudioState, source: string): StudioState {
+  if (before.metal !== solidGlass.metal.preset) return after
   if (before.frame === after.frame && before.color === after.color && beforeSource === source) return after
   const worn = Object.entries(solidGlassPatch(before, beforeSource))
   const kept = worn.every(([key, value]) => before[key as keyof StudioState] === value && after[key as keyof StudioState] === value)
