@@ -10,6 +10,8 @@ import type { BadgeOptions, BadgecraftHandle } from './types'
 import { clamp } from './util'
 
 const MAX_PIXELS = 2048
+/** Bakes one badge may have in flight. Later changes wait, and only the newest of them is baked. */
+const MAX_BAKES = 2
 /** Yaw speed (degrees/s) above which a released drag keeps spinning freely before settling. */
 const COAST_MIN_SPEED = 120
 
@@ -64,6 +66,11 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private env: Lease<EnvTextures> | null = null
   private fallbackImage: HTMLImageElement | null = null
   private bakeToken = 0
+  /** The newest rebuild whose outcome is settled: shown, already on screen, or failed. */
+  private settledToken = 0
+  private baking = 0
+  /** The newest rebuild is waiting for one of the bakes in flight to finish. */
+  private queued = false
   private envToken = 0
   private visible = true
   private destroyed = false
@@ -200,6 +207,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
+    this.queued = false
     this.bakeToken++
     this.envToken++
     if (!this.isReady) this.rejectReady(new DOMException('badgecraft: destroyed before ready', 'AbortError'))
@@ -277,11 +285,14 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
 
   private async rebuild(): Promise<void> {
     const token = ++this.bakeToken
+    this.queued = false
+    this.pendingSize = 0
     if (this.canvas.width <= 0 && this.resolved.quality === 'auto') return
     const size = this.targetMapSize()
     this.pendingSize = size
+    const { svg } = this.options
     try {
-      const source = await loadSvgSource(this.options.svg)
+      const source = await loadSvgSource(svg)
       if (token !== this.bakeToken || this.destroyed) return
       if (!this.renderer) {
         const image = await this.loadFallback(source)
@@ -291,21 +302,48 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         return
       }
       const maps = reliefMaps(source, this.resolved.bake, size)
-      if (this.maps?.key === maps.key) return
-      const handle = await this.renderer.acquireBadgeTextures(maps.key, maps.bake)
-      if (token !== this.bakeToken || this.destroyed) {
+      if (this.maps?.key === maps.key) {
+        this.settledToken = token
+        return
+      }
+      if (this.baking >= MAX_BAKES) {
+        this.queued = true
+        return
+      }
+      let handle: Lease<BadgeTextures>
+      this.baking++
+      try {
+        handle = await this.renderer.acquireBadgeTextures(maps.key, maps.bake)
+      } finally {
+        this.baking--
+        if (this.queued) this.rebuild()
+      }
+      if (!this.canShow(token, svg)) {
         this.renderer.releaseBadgeTextures(handle)
         return
       }
       if (this.maps) this.renderer.releaseBadgeTextures(this.maps)
       this.maps = handle
       this.mapSize = size
+      this.settledToken = token
       this.invalidate()
     } catch (error) {
-      if (token === this.bakeToken) this.fail(error)
+      if (token === this.bakeToken) {
+        this.settledToken = token
+        this.fail(error)
+      }
     } finally {
-      if (token === this.bakeToken) this.pendingSize = 0
+      if (token === this.bakeToken && !this.queued) this.pendingSize = 0
     }
+  }
+
+  /**
+   * Superseded maps are still shown while newer ones bake, so the badge follows a dragged slider.
+   * They never replace newer maps, bring back earlier artwork, or stand in for the first image.
+   */
+  private canShow(token: number, svg: BadgeOptions['svg']): boolean {
+    if (this.destroyed || token < this.settledToken) return false
+    return token === this.bakeToken || (this.isReady && svg === this.options.svg)
   }
 
   private async loadEnvironment(): Promise<void> {
