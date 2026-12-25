@@ -33,9 +33,14 @@ export function createHistory(state: StudioState, library: ArtworkLibrary): Hist
   return { past: [], present: state, future: [], committed: error ? defaultState() : state, error, lastKey: null, lastAt: 0 }
 }
 
+/** The last artwork validated, so edits that leave it alone do not parse it again. */
+let validated: { source: string; result: string | null } | null = null
+
 function check(state: StudioState, library: ArtworkLibrary): string | null {
   if (state.artwork !== 'custom' && !library[state.artwork]) return 'This example could not be loaded. Choose another one or import your own SVG.'
-  return validateSvg(artworkSource(state, library))
+  const source = artworkSource(state, library)
+  if (validated?.source !== source) validated = { source, result: validateSvg(source) }
+  return validated.result
 }
 
 function settle(history: History, present: StudioState, library: ArtworkLibrary): History {
