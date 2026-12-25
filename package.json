@@ -79,7 +79,7 @@
   "files": [
     "dist",
     "cli",
-    "docs/*.jpg",
+    "docs/studio.jpg",
     "docs/badge-showcase.png",
     "docs/cli.md",
     "docs/performance.md",

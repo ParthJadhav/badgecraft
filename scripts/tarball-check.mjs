@@ -22,6 +22,7 @@ try {
   }
   for (const path of paths) assert.ok(!/^(src|test|scripts|playground|artifacts|\.github)\//.test(path), `no private development file: ${path}`)
   assert.ok(!paths.includes('docs/product-opportunities.md'), 'internal roadmap is excluded')
+  assert.ok(!paths.includes('docs/gallery.jpg'), 'unreferenced gallery image is excluded')
   // Windows has no POSIX executable bits; npm creates a .cmd shim there.
   if (process.platform !== 'win32') assert.equal(packed.files.find((file) => file.path === 'cli/index.mjs').mode & 0o111, 0o111, 'CLI is executable')
   assert.match(readFileSync(join(root, 'cli/index.mjs'), 'utf8'), /^#!\/usr\/bin\/env node\r?\n/, 'CLI has a portable shebang')
