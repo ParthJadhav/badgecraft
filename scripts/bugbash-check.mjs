@@ -61,6 +61,30 @@ try {
     const b = make({ svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image href="data:image/png;base64,broken" onerror="window.__svgExecuted=true"/><circle r="4" cx="5" cy="5"/></svg>' })
     await settle(b.ready); await wait(150); return !window.__svgExecuted
   })
+  await check('relief changes reuse the rasters and bake the same bytes, with and without workers', async () => {
+    const { resolveOptions } = await import(srcBase + 'options.ts')
+    const svg = '<svg viewBox="0 0 10 10"><rect width="9" height="9" fill="red" opacity=".5"/><circle cx="5" cy="5" r="3" fill="blue" stroke="gold"/></svg>'
+    const createObjectURL = URL.createObjectURL
+    let images = 0
+    URL.createObjectURL = blob => { if (blob.type.startsWith('image/svg')) images++; return createObjectURL.call(URL, blob) }
+    // Each query string is a separate module with its own caches.
+    const bake = async (pipeline, relief) => (await import(`${srcBase}pipeline.ts?${pipeline}`)).reliefMaps(svg, resolveOptions({ svg, relief }).bake, 128).bake()
+    const bytes = out => [out.surface, out.albedo, out.weights].map(a => new Uint8Array(a.buffer).join()).join() + out.heightScale + out.coverage
+    const { Worker } = window
+    for (const kind of ['pool', 'main']) {
+      if (kind === 'main') window.Worker = undefined
+      await bake(kind, {})
+      const steps = [{ depth: .02 }, { profile: 'pillow' }, { floor: .6, bevel: .05 }]
+      const before = images
+      const reused = []
+      for (const relief of steps) reused.push(bytes(await bake(kind, relief)))
+      if (images !== before) return false
+      for (const [i, relief] of steps.entries()) if (bytes(await bake(`${kind}-${i}`, relief)) !== reused[i]) return false
+      if (images !== before + 4 * steps.length || new Set(reused).size !== steps.length) return false
+    }
+    window.Worker = Worker
+    return true
+  })
   await check('single gradient retains enamel colours in auto mode', async () => {
     const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
     const svg = '<svg viewBox="0 0 10 10"><defs><linearGradient id="a"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="10" height="10" fill="url(#a)"/></svg>'
