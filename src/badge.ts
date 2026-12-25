@@ -530,6 +530,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       }
     }
     const onMove = (e: PointerEvent) => {
+      if (this.resolved.render.locked) return
       const mode = this.resolved.render.interaction
       if (mode === 'tilt' && e.pointerType !== 'touch') {
         this.hover = local(e)
@@ -551,6 +552,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       }
     }
     const onLeave = () => {
+      if (this.resolved.render.locked) return
       this.hover = null
       this.invalidate()
     }

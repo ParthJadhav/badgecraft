@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Badgecraft } from '../src/badge'
+import { schedule } from '../src/scheduler'
+import type { BadgeOptions } from '../src/types'
 
 vi.mock('../src/render/renderer', () => ({ Renderer: { shared: () => null } }))
 vi.mock('../src/pipeline', () => ({}))
@@ -13,9 +15,10 @@ let resize: (entries: unknown[]) => void
 let draw: ReturnType<typeof vi.fn>
 let encodeBlob: ReturnType<typeof vi.fn>
 let decodeImage: ReturnType<typeof vi.fn>
+let pointer: Record<string, (event: unknown) => void>
 const badges: Badgecraft[] = []
 
-function createBadge(): Badgecraft {
+function createBadge(options: Partial<BadgeOptions> = {}): Badgecraft {
   const host = {
     style: {},
     getClientRects: () => [],
@@ -23,7 +26,7 @@ function createBadge(): Badgecraft {
     hasAttribute: () => false,
     setAttribute: () => {},
   } as unknown as HTMLElement
-  const badge = new Badgecraft(host, { svg: '<svg/>', onError: () => {} })
+  const badge = new Badgecraft(host, { svg: '<svg/>', onError: () => {}, ...options })
   badges.push(badge)
   return badge
 }
@@ -34,6 +37,7 @@ function resizeCanvas(width: number, height = width): void {
 
 beforeEach(() => {
   draw = vi.fn()
+  pointer = {}
   encodeBlob = vi.fn((callback: BlobCallback) => callback(new Blob(['image'])))
   decodeImage = vi.fn(async () => {})
   const context = { clearRect: vi.fn(), drawImage: draw }
@@ -42,7 +46,9 @@ beforeEach(() => {
     createElement: () => ({
       style: {}, width: 0, height: 0,
       setAttribute: () => {},
-      addEventListener: () => {}, removeEventListener: () => {}, remove: () => {},
+      addEventListener: (type: string, listener: (event: unknown) => void) => { pointer[type] = listener },
+      removeEventListener: () => {}, remove: () => {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
       getContext: () => context,
       toDataURL: () => 'data:image/png;base64,test',
       toBlob: encodeBlob,
@@ -128,5 +134,30 @@ describe('flat fallback lifecycle and exports', () => {
     draw.mockClear()
     badge.toDataURL()
     expect(draw).not.toHaveBeenCalled()
+  })
+})
+
+describe('pointer redraws', () => {
+  function redrawRequests(): number {
+    vi.mocked(schedule).mockClear()
+    for (let x = 0; x < 3; x++) pointer.pointermove({ clientX: x, clientY: 0, pointerId: 1, pointerType: 'mouse' })
+    pointer.pointerleave({})
+    return vi.mocked(schedule).mock.calls.length
+  }
+
+  it.each(['tilt', 'drag', 'none'] as const)('asks for none on a locked %s badge', (interaction) => {
+    createBadge({ interaction, locked: true })
+    expect(redrawRequests()).toBe(0)
+  })
+
+  it('follows the pointer again once unlocked', () => {
+    const badge = createBadge({ locked: true })
+    badge.update({ locked: false })
+    expect(redrawRequests()).toBe(4)
+  })
+
+  it.each(['drag', 'none'] as const)('still redraws an unlocked %s badge on leave', (interaction) => {
+    createBadge({ interaction })
+    expect(redrawRequests()).toBe(1)
   })
 })
