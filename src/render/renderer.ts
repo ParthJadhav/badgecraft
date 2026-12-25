@@ -9,6 +9,7 @@ import { SharedCache, type Lease } from '../cache'
 import { linearRgb, srgbToLinear } from '../color'
 import type { ResolvedEnvironment, ResolvedProceduralEnvironment } from '../environment'
 import type { ResolvedMaterial } from '../materials'
+import { CanvasSizer } from './canvas-size'
 import { decodeHdr } from './hdr'
 import { reliefMesh } from './mesh'
 import { multiply, normalMatrix, perspective, rotation, translation } from './math'
@@ -136,6 +137,7 @@ export class Renderer {
   private shadowQuad!: WebGLVertexArrayObject
   private emptyVao!: WebGLVertexArrayObject
   private fbo!: WebGLFramebuffer
+  private sizer = new CanvasSizer()
   // GPU resources shared by every badge showing the same artwork or environment.
   private badgeCache = new SharedCache<BadgeTextures>(4000, (t) => this.isLive(t) && this.deleteBadgeTextures(t))
   private envCache = new SharedCache<EnvTextures>(5000, (t) => {
@@ -539,13 +541,6 @@ export class Renderer {
     gl.deleteTexture(tmp)
   }
 
-  private ensureSize(w: number, h: number): void {
-    const c = this.canvas
-    if (c.width >= w && c.height >= h) return
-    c.width = Math.max(c.width, Math.ceil(w / 128) * 128)
-    c.height = Math.max(c.height, Math.ceil(h / 128) * 128)
-  }
-
   /** Draw a badge and copy the result into `target`. */
   draw(p: DrawParams, target: CanvasRenderingContext2D): void {
     const gl = this.gl
@@ -556,7 +551,7 @@ export class Renderer {
     const sampleScale = Math.max(1, Math.min(2, this.renderLimit / Math.max(p.width, p.height)))
     const w = Math.round(p.width * sampleScale)
     const h = Math.round(p.height * sampleScale)
-    this.ensureSize(w, h)
+    this.sizer.fit(this.canvas, w, h)
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, w, h)

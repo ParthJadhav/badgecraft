@@ -306,6 +306,33 @@ try {
     b.toDataURL()
     return !!b.maps && !!b.env && b.maps.value.generation === renderer.generation && renderer.gl.getError() === renderer.gl.NO_ERROR
   })
+  await check('small badges release the canvas a large one needed, with the same pixels', async () => {
+    const options = { interaction: 'none', pose: { pitch: -12, yaw: 25 } }
+    const small = make(options); await small.ready
+    const canvas = small.renderer.canvas
+    const pixels = b => b.canvas.getContext('2d').getImageData(0, 0, b.canvas.width, b.canvas.height).data
+    const redraw = () => { small.renderNow(); return pixels(small) }
+    const same = data => data.length === before.length && data.every((value, i) => value === before[i])
+    const before = redraw()
+    const start = canvas.width
+    const large = make({ ...options, quality: 64 })
+    large.host.style.width = large.host.style.height = '520px'; await large.ready
+    const deadline = performance.now() + 5000
+    while (large.canvas.width < 520 && performance.now() < deadline) await wait(25)
+    large.renderNow()
+    const grown = canvas.width
+    if (!pixels(large).some(value => value > 0)) return 'large badge is blank'
+    large.destroy()
+    let steady = true
+    for (let i = 0; i < 10; i++) steady = same(redraw()) && steady
+    const shrunk = canvas.width
+    const ext = small.renderer.gl.getExtension('WEBGL_lose_context')
+    const restored = new Promise(resolve => canvas.addEventListener('webglcontextrestored', resolve, {once:true}))
+    ext.loseContext(); await wait(100); ext.restoreContext(); await restored
+    while ((!small.maps || !small.env) && performance.now() < deadline + 5000) await wait(25)
+    const back = same(redraw())
+    return (before.some(value => value > 0) && start < 1024 && grown >= 1040 && shrunk <= start && steady && back) || JSON.stringify({ start, grown, shrunk, steady, back })
+  })
   await check('context restore during environment download', async () => {
     const fetchOriginal = window.fetch
     window.fetch = async (...args) => {
