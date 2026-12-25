@@ -22,6 +22,7 @@ async function check(name, fn, fallback = false) {
       window.srcBase = srcBase
       window.Badge = Object.values(window.__cases)[0].constructor
       window.wait = ms => new Promise(r => setTimeout(r, ms))
+      window.nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)))
       window.settle = promise => Promise.race([promise.then(() => 'ready', () => 'rejected'), wait(1500).then(() => 'pending')])
       window.art = '<svg viewBox="0 0 20 10"><rect width="20" height="10" fill="currentColor"/></svg>'
       window.make = options => {
@@ -211,6 +212,37 @@ try {
   await check('a badge only captures touch gestures when it can be dragged', async () => {
     const touch = interaction => make({ interaction }).canvas.style.touchAction
     return touch('tilt') === 'auto' && touch('none') === 'auto' && touch('drag') === 'none'
+  })
+  // Both the WebGL picture and the flat fallback reach the page through the badge's own drawImage.
+  // Waiting for frames instead of time keeps a stalled page from looking like one that skipped its draws.
+  const lockedPointer = async () => {
+    const b = make({ locked: true }); await b.ready; b.host.scrollIntoView()
+    for (let i = 0; i < 3; i++) await nextFrame()
+    const before = b.toDataURL()
+    const { ctx } = b, drawImage = ctx.drawImage.bind(ctx)
+    let draws = 0
+    ctx.drawImage = (...args) => { draws++; drawImage(...args) }
+    const point = async (type, x) => { b.canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: 5, pointerType: 'mouse' })); await nextFrame() }
+    for (let x = 0; x < 5; x++) await point('pointermove', x)
+    await point('pointerleave', 0)
+    if (draws) throw new Error(`${draws} draws`)
+    return b.toDataURL() === before
+  }
+  await check('locked badges do not redraw for the pointer', lockedPointer)
+  await check('locked fallback does not redraw for the pointer', lockedPointer, true)
+  await check('unlocking lets the pointer tilt again and locking returns the badge to flat', async () => {
+    const b = make({ locked: true }); await b.ready; b.host.scrollIntoView()
+    const { left, top } = b.canvas.getBoundingClientRect()
+    const move = async () => { b.canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: left + 90, clientY: top + 10, pointerType: 'mouse' })); await nextFrame() }
+    const rest = () => { for (let i = 0; i < 200; i++) b.frame(1/60) }
+    await move(); b.update({ locked: false }); await nextFrame()
+    if (b.yaw.x !== 0 || b.pitch.x !== 0) return false
+    await move()
+    if (b.yaw.x === 0 || b.pitch.x === 0) return false
+    rest()
+    if (b.yaw.x < 5 || b.pitch.x > -5) return false
+    b.update({ locked: true }); rest()
+    return b.yaw.x === 0 && b.pitch.x === 0
   })
   await check('fallback accepts namespace-free SVG', async () => { const b = make(); return await settle(b.ready) === 'ready' }, true)
   await check('fallback uses currentColor and updates it', async () => {
