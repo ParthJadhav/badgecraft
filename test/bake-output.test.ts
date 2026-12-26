@@ -51,6 +51,16 @@ describe('bake output compatibility', () => {
     }
   })
 
+  it.each([0, 1, 2, 3])('leaves its input untouched, profile %s', (profile) => {
+    for (const badge of [ringBadge, embossedBadge]) {
+      const input = badge(96)
+      Object.assign(input.params, { profile, rim: 0.05 })
+      const before = structuredClone(input)
+      bake(input)
+      expect(input).toEqual(before)
+    }
+  })
+
   // Captured from the complete source snapshot before the median/blur changes.
   // Freeze surface floats, albedo/occlusion, weights, height, and coverage.
   it.each([

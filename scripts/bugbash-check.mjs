@@ -264,6 +264,75 @@ try {
     return true
   })
   // Each pair must prepare to the same picture: the first is artwork as exported, the second its plain equivalent.
+  await check('relief changes reuse the rasters and bake the same bytes, with and without workers', async () => {
+    const { resolveOptions } = await import(srcBase + 'options.ts')
+    const svg = '<svg viewBox="0 0 10 10"><rect width="9" height="9" fill="red" opacity=".5"/><circle cx="5" cy="5" r="3" fill="blue" stroke="gold"/></svg>'
+    const createObjectURL = URL.createObjectURL
+    let images = 0
+    URL.createObjectURL = blob => { if (blob.type.startsWith('image/svg')) images++; return createObjectURL.call(URL, blob) }
+    // Each query string is a separate module with its own caches.
+    const bake = async (pipeline, relief) => (await import(`${srcBase}pipeline.ts?${pipeline}`)).reliefMaps(svg, resolveOptions({ svg, relief }).bake, 128).bake()
+    const bytes = out => [out.surface, out.albedo, out.weights].map(a => new Uint8Array(a.buffer).join()).join() + out.heightScale + out.coverage
+    const { Worker } = window
+    for (const kind of ['pool', 'main']) {
+      if (kind === 'main') window.Worker = undefined
+      await bake(kind, {})
+      const steps = [{ depth: .02 }, { profile: 'pillow' }, { floor: .6, bevel: .05 }]
+      const before = images
+      const reused = []
+      for (const relief of steps) reused.push(bytes(await bake(kind, relief)))
+      if (images !== before) return false
+      for (const [i, relief] of steps.entries()) if (bytes(await bake(`${kind}-${i}`, relief)) !== reused[i]) return false
+      if (images !== before + 4 * steps.length || new Set(reused).size !== steps.length) return false
+    }
+    window.Worker = Worker
+    return true
+  })
+  await check('a relief edit rechecks inherited SVG custom properties', async () => {
+    const { resolveOptions } = await import(srcBase + 'options.ts')
+    const svg = '<svg viewBox="0 0 20 20"><rect style="opacity:var(--badge-alpha,1)" width="10" height="12"/><circle cx="17" cy="16" r="2"/></svg>'
+    const coverage = async (depth, module) => {
+      const { reliefMaps } = await import(`${srcBase}pipeline.ts?${module}`)
+      const maps = await reliefMaps(svg, resolveOptions({ svg, relief: { depth } }).bake, 128).bake()
+      return maps.coverage
+    }
+    const before = await coverage(.05, 'shared')
+    document.body.style.setProperty('--badge-alpha', '0')
+    const edited = await coverage(.06, 'shared')
+    return edited !== before && edited === await coverage(.06, 'fresh')
+  })
+  await check('a relief edit rechecks inline CSS functions that read page styles', async () => {
+    const { resolveOptions } = await import(srcBase + 'options.ts')
+    const { reliefMaps } = await import(srcBase + 'pipeline.ts')
+    const style = document.createElement('style')
+    style.textContent = '@function --badge-ink() returns <color> { result: var(--ink); }'
+    document.head.append(style)
+    for (const fill of ['--badge-ink()', 'if(style(--hidden: 1): transparent; else: red)']) {
+      if (!CSS.supports('fill', fill)) continue
+      const svg = `<svg viewBox="0 0 20 20"><rect width="12" height="12" style="fill:${fill}"/></svg>`
+      const bake = depth => reliefMaps(svg, resolveOptions({ svg, relief: { depth } }).bake, 128).bake()
+      document.body.style.setProperty('--ink', 'red')
+      document.body.style.setProperty('--hidden', '0')
+      if ((await bake(.05)).coverage === 0) return false
+      document.body.style.setProperty('--ink', 'transparent')
+      document.body.style.setProperty('--hidden', '1')
+      if ((await bake(.06)).coverage !== 0) return false
+    }
+    return true
+  })
+  await check('a relief edit rechecks configured colors inherited from the page', async () => {
+    const { resolveOptions } = await import(srcBase + 'options.ts')
+    const svg = '<svg viewBox="0 0 20 20"><rect width="12" height="12" fill="currentColor"/></svg>'
+    const { reliefMaps } = await import(srcBase + 'pipeline.ts')
+    for (const color of ['inherit', 'currentColor', '  UnSeT  ', 'revert', 'revert-layer']) {
+      const bake = depth => reliefMaps(svg, resolveOptions({ svg, color, relief: { depth } }).bake, 128).bake()
+      document.body.style.color = 'red'
+      if ((await bake(.05)).coverage === 0) return false
+      document.body.style.color = 'transparent'
+      if ((await bake(.06)).coverage !== 0) return false
+    }
+    return true
+  })
   await check('SVG structure and units match their plain equivalents', async () => {
     const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
     const size = 96

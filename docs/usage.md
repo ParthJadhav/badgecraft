@@ -369,7 +369,7 @@ How it works:
 - `quality: 'auto'` bakes at roughly the badge's device-pixel size (256–1024 px) and re-bakes only if the badge grows a lot.
 - Static badges draw once. Only moving badges (hover, drag, spin, idle) draw per frame, and idle animation pauses off-screen.
 - Reflection highlights and flakes are filtered at pixel scale to reduce shimmer. The mirror environment level skips convolution; rough reflections still use the cached GGX mip chain. These refinements add no textures or draw passes.
-- Material and pose changes reuse baked maps. Environment changes may load and filter lighting resources. Artwork and relief changes trigger browser rasterization and distance-field baking. Cost depends on artwork, resolution, cache state, browser and hardware; use paired measurements for a speed claim.
+- Material and pose changes reuse baked maps. Environment changes may load and filter lighting resources. Artwork and relief changes trigger distance-field baking. For relief edits up to 512 px, Badgecraft can reuse the last SVG rasterization for one second after a bake. Badgecraft skips reuse for potentially page-dependent artwork, including text, stylesheets, CSS variables and font- or viewport-relative lengths. Cost depends on artwork, resolution, cache state, browser and hardware; use paired measurements for a speed claim.
 
 ## Limitations
 
