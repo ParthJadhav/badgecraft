@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHistory, historyReducer, type History } from '../playground/site/studio/history'
-import { defaultState, MAX_SVG_BYTES, SVG_TOO_LARGE, validateSvg, type StudioState } from '../playground/site/studio/model'
+import { defaultState, solidGlassPatch, MAX_SVG_BYTES, SVG_TOO_LARGE, validateSvg, type StudioState } from '../playground/site/studio/model'
 
 // The model imports the package entry; stand in for the client so no built worker is needed.
 vi.mock('../src/bake/client', () => ({ bakeAsync: vi.fn() }))
@@ -101,6 +101,19 @@ describe('Studio edits', () => {
     expect(history.error).toBe(SVG_TOO_LARGE)
     history = reduce(history, { type: 'replace', state: { ...draft, custom: '<svg></svg>' } })
     expect(edit(history, { artwork: 'custom' }).error).toBeNull()
+  })
+  it('refits solid glass after currentColor and artwork edits, including after undo', () => {
+    const source = '<svg><path fill="currentColor"/></svg>'
+    let history = edit(open(source), { color: '#000000' })
+    history = edit(history, solidGlassPatch(history.present, source))
+    expect(history.present.metalColor).toBe('#4a7dff')
+    history = edit(history, { color: '#ff0000' })
+    expect(history.present.metalUseSvgColor).toBe(true)
+    history = edit(history, { custom: '<svg><path fill="black"/></svg>' })
+    expect(history.present.metalColor).toBe('#4a7dff')
+    history = reduce(history, { type: 'undo' })
+    history = edit(history, { frame: 'circle' })
+    expect(history.committed).toMatchObject({ custom: source, metalUseSvgColor: true, baseRoughness: 0.3 })
   })
 
   it('reports the right error through invalid artwork, a fix and undo', () => {
