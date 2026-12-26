@@ -295,7 +295,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       const settings = this.resolved.bake
       const maps = reliefMaps(source, settings, size)
       if (this.maps?.key === maps.key) return
-      if (this.maps && this.mapParams && maps.matchesEnamelEdit(this.maps.key, this.mapParams, this.maps.value.hasInset)) return
+      if (this.maps && this.mapParams && maps.matchesInstalled(this.maps.key, this.mapParams, this.maps.value)) return
       const handle = await this.renderer.acquireBadgeTextures(maps.key, maps.bake)
       if (token !== this.bakeToken || this.destroyed) {
         this.renderer.releaseBadgeTextures(handle)

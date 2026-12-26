@@ -1,4 +1,4 @@
-import type { BakeOutput, BakeParams } from './bake/bake'
+import { profileKinds, type BakeOutput, type BakeParams } from './bake/bake'
 import { bakeAsync } from './bake/client'
 import { PromiseLru } from './cache'
 import type { BakeSettings } from './options'
@@ -38,15 +38,30 @@ export function reliefMaps(source: string, settings: BakeSettings, size: number)
   const keyFor = (bake: BakeSettings) => `${sourceKey}:${hashString(stableStringify(bake))}:${size}`
   const key = keyFor(settings)
 
-  // Restore only controls unused by the installed maps, then check the full
-  // key. An explicit inset can use all three even in embossed mode.
-  function matchesEnamelEdit(currentKey: string, current: BakeParams, hasInset: boolean): boolean {
+  // Restore only controls unused by the installed maps, then check the full key.
+  function matchesInstalled(
+    currentKey: string,
+    current: BakeParams,
+    { hasInset, heightScale }: Pick<BakeOutput, 'hasInset' | 'heightScale'>,
+  ): boolean {
     const noInset = hasInset === false
-    if (!noInset && current.enamelDome !== 0) return false
-    const { enamelLevel, enamelDome, domeWidth } = current
-    const params = { ...settings.params, domeWidth, ...(noInset ? { enamelLevel, enamelDome } : {}) }
+    const { depth } = settings.params
+    if (depth !== current.depth) {
+      // Only a strictly interior height reveals the unclamped tube scale.
+      // The new clamp may touch that scale, but must not move it.
+      const interior = current.depth * 0.2 < heightScale && heightScale < current.depth
+      const stillFits = depth * 0.2 <= heightScale && heightScale <= depth
+      if (current.profile === profileKinds.pillow || !interior || !stillFits) return false
+    } else if (!noInset && current.enamelDome !== 0) return false
+
+    const params = { ...settings.params, depth: current.depth }
+    if (noInset || current.enamelDome === 0) params.domeWidth = current.domeWidth
+    if (noInset) {
+      params.enamelLevel = current.enamelLevel
+      params.enamelDome = current.enamelDome
+    }
     return keyFor({ ...settings, params }) === currentKey && isStaticArtwork(source, settings.prepare)
   }
 
-  return { key, matchesEnamelEdit, bake: () => bakes.get(key, () => bakeSvg(source, settings, size)) }
+  return { key, matchesInstalled, bake: () => bakes.get(key, () => bakeSvg(source, settings, size)) }
 }
