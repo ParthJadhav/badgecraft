@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { defineConfig } from 'tsup'
+import { glslPlugin } from './scripts/lib/strip-glsl.mjs'
 
 export default defineConfig({
   entry: {
@@ -13,6 +14,7 @@ export default defineConfig({
   clean: true,
   sourcemap: true,
   minify: false,
+  esbuildPlugins: [glslPlugin],
   treeshake: true,
   splitting: true,
   target: 'es2020',

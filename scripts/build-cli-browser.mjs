@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { glslPlugin } from './lib/strip-glsl.mjs'
 
 await build({
   entryPoints: ['src/index.ts'],
@@ -9,6 +10,7 @@ await build({
   platform: 'browser',
   target: 'es2020',
   minify: true,
+  plugins: [glslPlugin],
   legalComments: 'inline',
 })
 console.log('CLI browser renderer built')

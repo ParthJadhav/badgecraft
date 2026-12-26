@@ -1,7 +1,7 @@
 // Run after pnpm build: exercise the package exports without a browser DOM.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { readFile, access } from 'node:fs/promises'
+import { readFile, readdir, access } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { renderToString } from 'react-dom/server'
 import { createElement } from 'react'
@@ -22,6 +22,11 @@ async function checkTargets(value) {
   }
 }
 await checkTargets(manifest.exports)
+for (const file of await readdir(new URL('dist/', packageRoot))) {
+  if (!/\.c?js$/.test(file)) continue
+  const code = await readFile(new URL(`dist/${file}`, packageRoot), 'utf8')
+  assert.ok(!code.includes('// Equirectangular mapping.'), `${file} retained shader comments`)
+}
 for (const file of ['dist/react.js', 'dist/react.cjs']) {
   assert.match(await readFile(new URL(file, packageRoot), 'utf8'), /^['"]use client['"];/,
     `${file} retains the React Server Components client boundary`)
