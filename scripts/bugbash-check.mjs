@@ -61,6 +61,68 @@ try {
     const b = make({ svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image href="data:image/png;base64,broken" onerror="window.__svgExecuted=true"/><circle r="4" cx="5" cy="5"/></svg>' })
     await settle(b.ready); await wait(150); return !window.__svgExecuted
   })
+  await check('shared live SVG reads preserve each synchronous edit', async () => {
+    const { loadSvgSource } = await import(srcBase + 'svg/load.ts')
+    const markup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+      <text>${'a'.repeat(4096)}</text><!--note--><rect x="2" width="5" height="8"/></svg>`
+    const template = document.createElement('template')
+    template.innerHTML = markup
+    const svg = template.content.firstElementChild
+    const rect = svg.lastElementChild
+    const xml = new XMLSerializer()
+    let calls = 0
+    const serialize = XMLSerializer.prototype.serializeToString
+    XMLSerializer.prototype.serializeToString = function (node) {
+      if (node === svg) calls++
+      return serialize.call(this, node)
+    }
+    await Promise.all(Array.from({ length: 8 }, () => loadSvgSource(svg)))
+    await loadSvgSource(svg)
+    if (calls !== 4) return false // The next microtask must start fresh.
+    const edits = [
+      () => { rect.x.baseVal.value++ },
+      () => { svg.viewBox.baseVal.width++ },
+      () => { rect.removeAttribute('width'); rect.setAttribute('width', '5') },
+      () => { svg.querySelector('text').firstChild.data += '!' },
+      () => { rect.previousSibling.data = 'edited' },
+      () => { rect.style.fill = 'blue' },
+      () => rect.remove(),
+    ]
+    for (const edit of edits) {
+      const before = serialize.call(xml, svg)
+      calls = 0
+      const reads = Array.from({ length: 8 }, () => loadSvgSource(svg))
+      if (calls !== 3) return false
+      edit()
+      // Read before asking the serializer for the expected value. SVG baseVal
+      // writes can be lazy and need not enqueue an attribute mutation.
+      const after = loadSvgSource(svg)
+      const expected = serialize.call(xml, svg)
+      if (expected === before || await after !== expected || (await Promise.all(reads)).some(s => s !== before)) return false
+    }
+    return true
+  })
+  await check('live SVG snapshots skip embedded HTML and tolerate unavailable cloning', async () => {
+    const { loadSvgSource } = await import(srcBase + 'svg/load.ts')
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.append('a'.repeat(4096))
+    const template = document.createElement('template')
+    template.innerHTML = '<span>before</span>'
+    svg.append(template)
+    const xml = new XMLSerializer()
+    const batch = async edit => {
+      const before = xml.serializeToString(svg)
+      const reads = Array.from({ length: 6 }, () => loadSvgSource(svg))
+      edit()
+      const after = await loadSvgSource(svg)
+      return after === xml.serializeToString(svg) && (await Promise.all(reads)).every(s => s === before)
+    }
+    let attempts = 0
+    Document.prototype.importNode = () => { attempts++; throw new Error('unavailable') }
+    if (!await batch(() => { template.content.firstChild.textContent = 'after' }) || attempts) return false
+    template.remove()
+    return await batch(() => svg.setAttribute('fill', 'red')) && attempts === 1
+  })
   await check('single gradient retains enamel colours in auto mode', async () => {
     const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
     const svg = '<svg viewBox="0 0 10 10"><defs><linearGradient id="a"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="10" height="10" fill="url(#a)"/></svg>'
