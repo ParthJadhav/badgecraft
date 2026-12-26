@@ -1,7 +1,7 @@
 import { profileKinds, type BakeOutput, type BakeParams } from './bake/bake'
 import { bakeAsync } from './bake/client'
 import { PromiseLru } from './cache'
-import type { BakeSettings } from './options'
+import { defaults, type BakeSettings } from './options'
 import { isStaticArtwork, prepareSvg } from './svg/prepare'
 import { rasterizeSvg } from './svg/rasterize'
 import { hashString, stableStringify } from './util'
@@ -58,7 +58,14 @@ function sourceHash(source: string): string {
 /** The cache key of the relief maps for `source`, and a bake shared by every badge asking for the same key. */
 export function reliefMaps(source: string, settings: BakeSettings, size: number) {
   const sourceKey = sourceHash(source)
-  const keyFor = (bake: BakeSettings) => `${sourceKey}:${hashString(stableStringify(bake))}:${size}`
+  // Only the cache key may ignore an unused currentColor. Keep the requested
+  // color for preparation and for later edits that switch to different artwork.
+  const { prepare } = settings
+  const fixedPaint = prepare.color !== defaults.color && isStaticArtwork(source, prepare, { allowCurrentColor: false })
+  const keyFor = (bake: BakeSettings) => {
+    const keyed = fixedPaint ? { ...bake, prepare: { ...bake.prepare, color: defaults.color } } : bake
+    return `${sourceKey}:${hashString(stableStringify(keyed))}:${size}`
+  }
   const key = keyFor(settings)
 
   // Restore only controls unused by the installed maps, then check the full key.

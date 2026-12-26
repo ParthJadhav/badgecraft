@@ -105,8 +105,22 @@ const numericAttributes = /^(viewBox|width|height|points|x[12]?|y[12]?|cx|cy|r[x
  * Check parsed attributes so XML escapes cannot hide CSS dependencies.
  * Shadow DOM still inherits custom properties and can depend on page fonts.
  */
-export function isStaticArtwork(source: string, { color, frame }: PrepareOptions): boolean {
+export function isStaticArtwork(source: string, { color, frame }: PrepareOptions, { allowCurrentColor = true } = {}): boolean {
   if (!hexColor.test(color) || (frame && !pathData.test(frame.path))) return false
+  if (allowCurrentColor) return hasStaticAttributes(source, true)
+
+  // Keep key generation cheap for large artwork and skip XML declarations,
+  // processing instructions and DTDs. Only memoize the last small source.
+  if (source.length > 16_384 || source.includes('<!') || source.includes('<?')) return false
+  if (lastPaint?.source !== source) {
+    lastPaint = { source, fixed: !source.includes('currentColor') && hasStaticAttributes(source, false) }
+  }
+  return lastPaint.fixed
+}
+
+let lastPaint: { source: string; fixed: boolean } | undefined
+
+function hasStaticAttributes(source: string, allowCurrentColor: boolean): boolean {
   const root = parseSvg(source)
   for (const el of [root, ...root.querySelectorAll('*')]) {
     if (!staticElements.test(el.localName)) return false
@@ -115,7 +129,7 @@ export function isStaticArtwork(source: string, { color, frame }: PrepareOptions
       if (name === 'd' && pathData.test(value)) continue
       if (name === 'transform' && /^(rotate|translate|scale|matrix)\([\d\s.,eE+-]+\)$/.test(value)) continue
       if (/^(fill|stroke|color|stop-color)$/.test(name) &&
-          (hexColor.test(value) || /^(none|currentColor|url\(#[\w-]+\))$/.test(value))) continue
+          (hexColor.test(value) || /^(none|url\(#[\w-]+\))$/.test(value) || (allowCurrentColor && value === 'currentColor'))) continue
       if (numericAttributes.test(name) && /^[\d\s.,%eE+-]+$/.test(value)) continue
       return false
     }

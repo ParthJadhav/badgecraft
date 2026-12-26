@@ -193,6 +193,51 @@ try {
     }
     return true
   })
+  await check('only small, fixed-paint artwork shares relief across colors', async () => {
+    const { reliefMaps } = await import(srcBase + 'pipeline.ts')
+    const { resolveOptions } = await import(srcBase + 'options.ts')
+    const key = (svg, color, frame) => reliefMaps(svg, resolveOptions({ svg, color, frame }).bake, 128).key
+    const fixed = art.replace('currentColor', '#123')
+    const gradient = '<svg><defs><linearGradient id="a"><stop stop-color="#abc"/></linearGradient></defs><rect fill="url(#a)"/></svg>'
+    for (const svg of [fixed, art.replace(' fill="currentColor"', ''), gradient]) {
+      if (key(svg) !== key(svg, '#f00') || key(svg) === key(svg, 'inherit')) throw new Error(svg)
+    }
+    for (const svg of [
+      art, art.replace('currentColor', 'CURRENTcolor'), art.replace('currentColor', 'current&#67;olor'),
+      art.replace('fill', 'stroke'), gradient.replace('#abc', 'current&#x43;olor'),
+      fixed.replace('#123', 'var(--ink)'), fixed.replace('fill="#123"', 'style="fill:var(--ink)"'),
+      fixed.replace('<rect', '<style>rect{fill:var(--ink)}</style><rect'), art.replace('currentColor', 'current\\43 olor'),
+      fixed.replace('width="20"', 'width="2em"'), '<svg><text>Label</text></svg>',
+      fixed.replace('<rect', '<g>' + ' '.repeat(16_384) + '</g><rect'),
+    ]) {
+      if (key(svg, '#f00') === key(svg, '#00f')) throw new Error('Shared color key for ' + svg.slice(0, 160))
+    }
+    const frame = { path: 'var(--path)' }
+    return key(fixed, '#f00', frame) !== key(fixed, '#00f', frame)
+  })
+  await check('shared maps retain the latest color when the SVG starts using it', async () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '0 0 20 10')
+    svg.innerHTML = '<rect width="20" height="10" fill="#123"/>'
+    const options = { svg, quality: 128, frame: { innerRing: .04 }, metal: { useSvgColor: true } }
+    const a = make(options)
+    const b = make({ ...options, color: '#f00' })
+    await Promise.all([a.ready, b.ready])
+    const installed = b.maps
+    if (a.maps.value !== installed.value) return false
+    b.update({ color: '#00f', relief: { enamelLevel: .42 } })
+    while (b.pendingSize) await wait(1)
+    if (b.maps !== installed) return false
+    svg.querySelector('rect').setAttribute('fill', 'currentColor')
+    b.update({ quality: 160 })
+    while (b.pendingSize) await wait(1)
+    const fresh = make({ ...options, quality: 160, color: '#00f', relief: { enamelLevel: .42 } })
+    await fresh.ready
+    if (b.toDataURL() !== fresh.toDataURL()) return false
+    b.update({ color: '#0f0' })
+    while (b.pendingSize) await wait(1)
+    return b.toDataURL() !== fresh.toDataURL()
+  })
   await check('single gradient retains enamel colours in auto mode', async () => {
     const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
     const svg = '<svg viewBox="0 0 10 10"><defs><linearGradient id="a"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="10" height="10" fill="url(#a)"/></svg>'
