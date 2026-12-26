@@ -57,6 +57,7 @@ export interface DrawParams {
   pitch: number
   yaw: number
   roll: number
+  depth: number
   thickness: number
   edge: number
   ao: number
@@ -580,7 +581,7 @@ export class Renderer {
     const viewProj = multiply(proj, translation(0, 0, -dist))
     const model = rotation(p.pitch, p.yaw, p.roll)
     const nMat = normalMatrix(model)
-    const depth = p.locked ? 0 : p.maps.heightScale
+    const depth = p.locked ? 0 : p.depth
     const thickness = p.locked ? 0 : p.thickness
     const edgeTexels = Math.max(1, p.edge * p.maps.size)
 

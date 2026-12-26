@@ -19,7 +19,8 @@ const DISCRETE_SHAPE: Array<keyof StudioState> = ['artwork', 'mode', 'frame', 'p
 const CONTINUOUS_SHAPE: Array<keyof StudioState> = [
   'custom', 'color', 'innerRing', 'framePadding', 'rim', 'outline', 'depth', 'floor', 'enamelDome', 'bevel', 'edge', 'enamelLevel', 'domeWidth', 'smoothing',
 ]
-const SHAPE = [...DISCRETE_SHAPE, ...CONTINUOUS_SHAPE]
+// Pillow depth scales the existing maps, so keep full quality while dragging it.
+const PILLOW_SHAPE = CONTINUOUS_SHAPE.filter((key) => key !== 'depth')
 /** Relief map resolution while a shape slider is moving: fast enough to follow the pointer. */
 const DRAFT_QUALITY = 320
 
@@ -34,10 +35,11 @@ function useBadgeOptions(state: StudioState, library: ArtworkLibrary) {
   const drafting = useThrottledValue(state, 50)
   return useMemo(() => {
     const clicked = DISCRETE_SHAPE.some((key) => state[key] !== settled[key])
-    const dragging = !clicked && CONTINUOUS_SHAPE.some((key) => state[key] !== settled[key])
+    const continuous = state.profile === 'pillow' ? PILLOW_SHAPE : CONTINUOUS_SHAPE
+    const dragging = !clicked && continuous.some((key) => state[key] !== settled[key])
     const shapeState = clicked ? state : dragging ? drafting : settled
     const shown: StudioState = { ...state }
-    for (const key of SHAPE) Object.assign(shown, { [key]: shapeState[key] })
+    for (const key of [...DISCRETE_SHAPE, ...continuous]) Object.assign(shown, { [key]: shapeState[key] })
     return { ...currentOptions(shown), svg: artworkSource(shown, library), quality: dragging ? DRAFT_QUALITY : ('auto' as const) }
   }, [state, settled, drafting, library])
 }

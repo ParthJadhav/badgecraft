@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { bake, type BakeOutput } from '../src/bake/bake'
+import { bake, profileKinds, type BakeOutput } from '../src/bake/bake'
 import workerCode from '../src/bake/worker-code.generated'
 import { ringBadge } from './fixtures/bake-input'
 import { embossedBadge, sparseBadge } from './fixtures/bake-cases'
@@ -15,6 +15,18 @@ function hash(out: BakeOutput) {
 }
 
 describe('bake output compatibility', () => {
+  it('changes only heightScale across the pillow depth range', () => {
+    const atDepth = (depth: number) => {
+      const input = ringBadge(128)
+      input.params.profile = profileKinds.pillow
+      input.params.depth = depth
+      const out = bake(input)
+      expect(out.heightScale).toBe(depth)
+      return hash({ ...out, heightScale: 1 })
+    }
+    expect(atDepth(0.001)).toBe(atDepth(0.5))
+  })
+
   it('preserves blur bytes for narrow, rectangular, clamped, and signed fields', () => {
     let seed = 23
     const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296)

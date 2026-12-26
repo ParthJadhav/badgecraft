@@ -1,9 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { resolveOptions } from '../src/options'
+import { defaults, resolveOptions } from '../src/options'
 import { resolveMaterial } from '../src/materials'
 import { parseColor } from '../src/color'
 
 describe('public numeric options', () => {
+  it('keys pillow depth only by its normalized draw value', () => {
+    const pillow = (depth: number) => resolveOptions({ svg: '', relief: { profile: 'pillow', depth } })
+    const shallow = pillow(-1)
+    const deep = pillow(1)
+    expect(shallow.bakeKey).toBe(deep.bakeKey)
+    expect(shallow.renderKey).not.toBe(deep.renderKey)
+    expect(shallow.renderKey).toBe(pillow(0.001).renderKey)
+    expect(deep.render.pillowDepth).toBe(0.5)
+    expect(pillow(NaN).render.pillowDepth).toBe(defaults.relief.depth)
+  })
+  it.each(['round', 'soft', 'chamfer'] as const)('keeps depth in the %s bake', profile => {
+    const shallow = resolveOptions({ svg: '', relief: { profile, depth: 0.02 } })
+    const deep = resolveOptions({ svg: '', relief: { profile, depth: 0.1 } })
+    expect(shallow.bakeKey).not.toBe(deep.bakeKey)
+    expect(shallow.renderKey).toBe(deep.renderKey)
+    expect(deep.bake.params.depth).toBe(0.1)
+  })
   it('tints glass fills from the SVG and keeps other glass slots clear by default', () => {
     const original = resolveOptions({ svg: '' })
     const glass = resolveOptions({ svg: '', metal: 'glass', enamel: 'glass', base: 'glass', accent: 'glass' })

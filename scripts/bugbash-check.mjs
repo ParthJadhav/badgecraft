@@ -50,6 +50,50 @@ try {
   })
   await check('one-pixel badges become ready', async () => { const b = make(); b.host.style.width = b.host.style.height = '1px'; return await settle(b.ready) === 'ready' })
   await check('NaN quality cannot break rendering', async () => { const b = make({ quality: NaN }); return await settle(b.ready) === 'ready' })
+  await check('pillow depth is drawn independently on shared maps', async () => {
+    const shallow = { profile: 'pillow', depth: 0.01 }
+    const deep = { profile: 'pillow', depth: 0.16 }
+    const a = make({ relief: shallow })
+    const b = make({ relief: deep })
+    await Promise.all([a.ready, b.ready])
+    const before = a.toDataURL()
+    const after = b.toDataURL()
+    if (before === after || a.maps.value !== b.maps.value) return false
+    const token = a.bakeToken
+    a.update({ relief: deep })
+    if (a.bakeToken !== token || a.toDataURL() !== after) return false
+    a.update({ relief: shallow })
+    await nextFrame()
+    return a.canvas.toDataURL() === before && b.toDataURL() === after
+  })
+  await check('depth stays with the displayed profile until replacement maps arrive', async () => {
+    const pillow = { profile: 'pillow', depth: 0.15 }
+    const b = make({ relief: pillow })
+    await b.ready
+    const original = b.toDataURL()
+    b.update({ relief: { profile: 'round', depth: 0.02 } })
+    if (b.toDataURL() !== original) return false
+    while (b.pendingSize) await nextFrame()
+    const round = b.toDataURL()
+    if (round === original) return false
+
+    let finish
+    window.fetch = () => new Promise(resolve => { finish = () => resolve(new Response(art)) })
+    b.update({ svg: '/slow.svg', relief: { ...pillow, depth: 0.08 } })
+    const token = b.bakeToken
+    b.update({ relief: pillow })
+    if (b.toDataURL() !== round || b.bakeToken !== token) return false
+    finish()
+    while (b.pendingSize) await nextFrame()
+    if (b.toDataURL() !== original) return false
+
+    // Another URL can resolve to the maps already on screen.
+    b.update({ svg: '/alias.svg', relief: { ...pillow, depth: 0.08 } })
+    if (b.toDataURL() !== original) return false
+    finish()
+    while (b.pendingSize) await nextFrame()
+    return b.toDataURL() !== original
+  })
   await check('invalid spin cannot poison motion state', async () => { const b = make(); await b.ready; b.spin(NaN); b.frame(1/60); return Number.isFinite(b.yaw.x) && Number.isFinite(b.yaw.target) })
   await check('drag cancellation on interaction update', async () => {
     const b = make({ interaction: 'drag' }); await b.ready
