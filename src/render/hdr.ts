@@ -60,10 +60,13 @@ export function decodeHdr(buffer: ArrayBuffer): { width: number; height: number;
     rgbe.set(scan, y * width * 4)
   }
 
+  // RGBE shares one exponent across channels. Exponent zero denotes black.
+  const factors = new Float64Array(256)
+  for (let e = 1; e < factors.length; e++) factors[e] = Math.pow(2, e - 136)
+
   const data = new Float32Array(width * height * 4)
   for (let i = 0; i < width * height; i++) {
-    const e = rgbe[i * 4 + 3]
-    const f = e ? Math.pow(2, e - 136) : 0
+    const f = factors[rgbe[i * 4 + 3]]
     data[i * 4] = rgbe[i * 4] * f
     data[i * 4 + 1] = rgbe[i * 4 + 1] * f
     data[i * 4 + 2] = rgbe[i * 4 + 2] * f

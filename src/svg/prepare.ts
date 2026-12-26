@@ -94,6 +94,49 @@ export function parseSvg(source: string): Element {
   return root
 }
 
+const pathData = /^[MmZzLlHhVvCcSsQqTtAaEe\d\s.,+-]+$/
+const hexColor = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i
+
+const staticElements = /^(svg|g|path|rect|circle|ellipse|line|polyline|polygon|defs|linearGradient|radialGradient|stop)$/
+const numericAttributes = /^(viewBox|width|height|points|x[12]?|y[12]?|cx|cy|r[xy]?|offset|stroke-width|opacity|fill-opacity|stroke-opacity|stop-opacity)$/
+
+/**
+ * Only skip reclassification for simple, self-contained vector artwork.
+ * Check parsed attributes so XML escapes cannot hide CSS dependencies.
+ * Shadow DOM still inherits custom properties and can depend on page fonts.
+ */
+export function isStaticArtwork(source: string, { color, frame }: PrepareOptions, { allowCurrentColor = true } = {}): boolean {
+  if (!hexColor.test(color) || (frame && !pathData.test(frame.path))) return false
+  if (allowCurrentColor) return hasStaticAttributes(source, true)
+
+  // Keep key generation cheap for large artwork and skip XML declarations,
+  // processing instructions and DTDs. Only memoize the last small source.
+  if (source.length > 16_384 || source.includes('<!') || source.includes('<?')) return false
+  if (lastPaint?.source !== source) {
+    lastPaint = { source, fixed: !source.includes('currentColor') && hasStaticAttributes(source, false) }
+  }
+  return lastPaint.fixed
+}
+
+let lastPaint: { source: string; fixed: boolean } | undefined
+
+function hasStaticAttributes(source: string, allowCurrentColor: boolean): boolean {
+  const root = parseSvg(source)
+  for (const el of [root, ...root.querySelectorAll('*')]) {
+    if (!staticElements.test(el.localName)) return false
+    for (const { name, value } of el.attributes) {
+      if (name === 'xmlns' || name === 'id' || name.startsWith('data-')) continue
+      if (name === 'd' && pathData.test(value)) continue
+      if (name === 'transform' && /^(rotate|translate|scale|matrix)\([\d\s.,eE+-]+\)$/.test(value)) continue
+      if (/^(fill|stroke|color|stop-color)$/.test(name) &&
+          (hexColor.test(value) || /^(none|url\(#[\w-]+\))$/.test(value) || (allowCurrentColor && value === 'currentColor'))) continue
+      if (numericAttributes.test(name) && /^[\d\s.,%eE+-]+$/.test(value)) continue
+      return false
+    }
+  }
+  return true
+}
+
 type Box = [number, number, number, number]
 
 function readViewBox(svg: Element): Box | null {

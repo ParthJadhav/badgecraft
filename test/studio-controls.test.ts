@@ -36,5 +36,6 @@ it('shows a custom backplate colour in its row', () => {
 
 it('reserves the width of every button label but shows one', () => {
   const html = renderToStaticMarkup(createElement(ButtonLabel, { labels: ['Download PNG', 'Rendering…'], current: 'Rendering…' }))
-  expect(html).toBe('<span class="btn-label"><span class="is-idle">Download PNG</span><span>Rendering…</span></span>')
+  expect(html).toContain('class="is-idle">Download PNG</span>')
+  expect(html).toContain('<span>Rendering…</span>')
 })

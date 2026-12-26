@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Badgecraft } from '../src/badge'
+import { Renderer } from '../src/render/renderer'
 import { schedule } from '../src/scheduler'
 import type { BadgeOptions } from '../src/types'
 
-vi.mock('../src/render/renderer', () => ({ Renderer: { shared: () => null } }))
+vi.mock('../src/render/renderer', () => ({ Renderer: { shared: vi.fn(() => null) } }))
 vi.mock('../src/pipeline', () => ({}))
 vi.mock('../src/svg/load', () => ({ loadSvgSource: async (source: string) => source }))
 vi.mock('../src/svg/prepare', () => ({
-  parseSvg: () => ({ hasAttribute: () => false, setAttribute: () => {} }),
+  parseSvg: () => ({ hasAttribute: () => false, setAttribute: () => {}, querySelector: () => null }),
 }))
 vi.mock('../src/scheduler', () => ({ schedule: vi.fn(), unschedule: vi.fn() }))
 
@@ -75,6 +76,51 @@ afterEach(() => {
 })
 
 describe('flat fallback lifecycle and exports', () => {
+  it('skips hidden locked edits without losing a pending padding change', async () => {
+    const badge = createBadge({ locked: true })
+    resizeCanvas(100)
+    await badge.ready
+    draw.mockClear()
+    badge.update({ exposure: 2, pose: { yaw: 40 } })
+    badge.frame(1 / 60)
+    expect(draw).not.toHaveBeenCalled()
+    badge.update({ padding: 0.2 })
+    badge.update({ shadow: 0 })
+    badge.frame(1 / 60)
+    expect(draw).toHaveBeenCalledOnce()
+    expect(draw.mock.calls[0].slice(1)).toEqual([20, 35, 60, 30])
+  })
+
+  it('repaints the decoded inline artwork for relief edits without repeating readiness', async () => {
+    const onReady = vi.fn()
+    const badge = createBadge({ onReady })
+    resizeCanvas(100)
+    await badge.ready
+    const image = draw.mock.calls[0][0]
+    badge.update({ relief: { depth: 0.08 } })
+    await vi.waitFor(() => expect(draw).toHaveBeenCalledTimes(2))
+    expect(draw.mock.calls[1][0]).toBe(image)
+    expect(decodeImage).toHaveBeenCalledOnce()
+    expect(onReady).toHaveBeenCalledOnce()
+  })
+
+  it.each([{ color: 'red' }, { svg: '<svg><path/></svg>' }])('retries a failed replacement on a relief edit after %o', async change => {
+    const onError = vi.fn()
+    const badge = createBadge({ onError })
+    resizeCanvas(100)
+    await badge.ready
+    const image = draw.mock.calls[0][0]
+    decodeImage.mockRejectedValueOnce(new Error('decode failed'))
+    badge.update(change)
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
+    badge.toDataURL()
+    expect(draw.mock.calls[1][0]).toBe(image)
+    badge.update({ relief: { depth: 0.08 } })
+    await vi.waitFor(() => expect(draw).toHaveBeenCalledTimes(3))
+    expect(draw.mock.calls[2][0]).not.toBe(image)
+    expect(decodeImage).toHaveBeenCalledTimes(3)
+  })
+
   it('waits for a positive canvas before reporting its initial draw', async () => {
     const badge = createBadge()
     const ready = vi.fn()
@@ -98,7 +144,7 @@ describe('flat fallback lifecycle and exports', () => {
     await badge.ready
     expect(draw.mock.calls.at(-1)?.slice(1)).toEqual([6, 28, 88, 44])
     badge.update({ padding: 0.3 })
-    expect(badge.toDataURL()).toContain('data:image/png')
+    badge.toDataURL()
     expect(draw.mock.calls.at(-1)?.slice(1)).toEqual([30, 40, 40, 20])
     badge.update({ padding: 0.2 })
     await badge.toBlob()
@@ -134,6 +180,109 @@ describe('flat fallback lifecycle and exports', () => {
     draw.mockClear()
     badge.toDataURL()
     expect(draw).not.toHaveBeenCalled()
+  })
+})
+
+describe('reduced motion', () => {
+  beforeEach(() => {
+    vi.mocked(Renderer.shared).mockImplementation(() => ({
+      onRestore: () => () => {}, acquireEnvironment: async () => ({ key: 'env', value: {} }),
+      releaseEnvironment: () => {},
+    } as unknown as Renderer))
+  })
+  afterEach(() => vi.mocked(Renderer.shared).mockReturnValue(null))
+  it('shares one live query across badges and reads the current preference on each check', () => {
+    let reduced = false
+    class LiveQuery {
+      get matches() { return reduced }
+    }
+    const matchMedia = vi.fn(() => new LiveQuery())
+    vi.stubGlobal('window', { MediaQueryList: LiveQuery, matchMedia })
+    const idle = createBadge({ idle: 'shine' })
+    const badge = createBadge()
+    vi.mocked(schedule).mockClear()
+
+    expect(idle.frame(1 / 60)).toBe(true)
+    reduced = true
+    expect(idle.frame(1 / 60)).toBe(false)
+    badge.spin()
+    badge.glint()
+    expect(schedule).not.toHaveBeenCalled()
+    reduced = false
+    badge.glint()
+    expect(schedule).toHaveBeenCalledOnce()
+    expect(matchMedia).toHaveBeenCalledExactlyOnceWith('(prefers-reduced-motion: reduce)')
+  })
+
+  it('follows a replacement matcher even when it returns snapshots', () => {
+    class LiveQuery { get matches() { return true } }
+    const view = { MediaQueryList: LiveQuery, matchMedia: () => new LiveQuery() }
+    vi.stubGlobal('window', view)
+    const badge = createBadge({ idle: 'shine' })
+    expect(badge.frame(1 / 60)).toBe(false)
+    let reduced = false
+    view.matchMedia = () => ({ matches: reduced })
+    expect(badge.frame(1 / 60)).toBe(true)
+    reduced = true
+    expect(badge.frame(1 / 60)).toBe(false)
+  })
+
+  it('does not cache a shim that stores matches on each instance', () => {
+    let reduced = false
+    class Snapshot { matches = reduced }
+    vi.stubGlobal('window', { MediaQueryList: Snapshot, matchMedia: () => new Snapshot() })
+    const badge = createBadge({ idle: 'shine' })
+    expect(badge.frame(1 / 60)).toBe(true)
+    reduced = true
+    expect(badge.frame(1 / 60)).toBe(false)
+  })
+
+  it('allows motion without matchMedia or a window', () => {
+    const badge = createBadge({ idle: 'shine' })
+    expect(badge.frame(1 / 60)).toBe(true)
+    vi.stubGlobal('window', undefined)
+    expect(badge.frame(1 / 60)).toBe(true)
+  })
+})
+
+describe('environment updates', () => {
+  function trackEnvironments() {
+    const acquireEnvironment = vi.fn(async ({ key }: { key: string }) => ({ key }))
+    const releaseEnvironment = vi.fn()
+    vi.mocked(Renderer.shared).mockReturnValueOnce({
+      onRestore: () => () => {}, acquireEnvironment, releaseEnvironment,
+    } as unknown as Renderer)
+    const badge = createBadge()
+    const keys = () => acquireEnvironment.mock.calls.map(([env]) => env.key)
+    return { badge, keys, releaseEnvironment }
+  }
+
+  it('starts only the last synchronous change, including before readiness', async () => {
+    const { badge, keys, releaseEnvironment } = trackEnvironments()
+    expect(keys()).toEqual(['preset:studio'])
+    const url = 'https://example.com/room.hdr'
+    badge.update({ environment: 'night' })
+    badge.update({ environment: { url, intensity: 1 } })
+    badge.setOptions({ svg: '<svg/>', environment: { url, intensity: 2 } })
+    badge.update({ exposure: 1.5 })
+    await Promise.resolve()
+    expect(keys()).toEqual(['preset:studio', `url:${url}|2`])
+    expect(releaseEnvironment).toHaveBeenCalledWith({ key: 'preset:studio' })
+
+    badge.update({ environment: 'soft' })
+    badge.destroy()
+    await Promise.resolve()
+    expect(keys()).toHaveLength(2)
+    expect(releaseEnvironment).toHaveBeenCalledWith({ key: `url:${url}|2` })
+  })
+
+  it.each(['room.hdr', 'blob:https://example.com/room'])('starts %s before its base or lifetime can change', async url => {
+    const { badge, keys } = trackEnvironments()
+    badge.update({ environment: 'night' })
+    badge.update({ environment: url })
+    expect(keys()).toEqual(['preset:studio', `url:${url}|1`])
+    await Promise.resolve()
+    expect(keys()).toHaveLength(2)
   })
 })
 

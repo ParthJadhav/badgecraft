@@ -1,3 +1,4 @@
+import { deepStrictEqual } from 'node:assert'
 import { createHash } from 'node:crypto'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
@@ -41,8 +42,8 @@ describe('bake output compatibility', () => {
           const input = field.slice()
           const actual = fastBlur(field, width, height, sigma)
           const expected = referenceFastBlur(field, width, height, sigma)
-          expect(new Uint8Array(actual.buffer)).toEqual(new Uint8Array(expected.buffer))
-          expect(field).toEqual(input)
+          deepStrictEqual(new Uint8Array(actual.buffer), new Uint8Array(expected.buffer))
+          deepStrictEqual(field, input)
         }
       }
     }
@@ -55,8 +56,8 @@ describe('bake output compatibility', () => {
       for (const sigma of [0, 0.01, 0.2, 0.9, 1.5, 2.1, 5]) {
         const actual = gaussianBlur(field, width, height, sigma)
         const expected = referenceGaussianBlur(field, width, height, sigma)
-        expect(new Uint8Array(actual.buffer)).toEqual(new Uint8Array(expected.buffer))
-        expect(field).toEqual(original)
+        deepStrictEqual(new Uint8Array(actual.buffer), new Uint8Array(expected.buffer))
+        deepStrictEqual(field, original)
         expect(actual).not.toBe(field)
       }
     }
@@ -102,6 +103,8 @@ describe('bake output compatibility', () => {
       scope.onmessage({ data: { id: 7, input } })
       expect(response?.id).toBe(7)
       expect(response?.error).toBeUndefined()
+      expect(expected.hasInset).toBe(fixture !== embossedBadge)
+      expect(response?.out?.hasInset).toBe(expected.hasInset)
       expect(hash(response!.out!)).toBe(hash(expected))
     }
   })

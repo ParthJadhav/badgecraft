@@ -7,8 +7,11 @@
 import type { BakeOutput } from '../bake/bake'
 import { SharedCache, type Lease } from '../cache'
 import { linearRgb, srgbToLinear } from '../color'
+import { drawBatch, resetDrawBatch } from '../scheduler'
 import type { ResolvedEnvironment, ResolvedProceduralEnvironment } from '../environment'
 import type { ResolvedMaterial } from '../materials'
+import { currentFrame } from '../scheduler'
+import { CanvasSizer } from './canvas-size'
 import { decodeHdr } from './hdr'
 import { reliefMesh } from './mesh'
 import { multiply, normalMatrix, perspective, rotation, translation } from './math'
@@ -26,6 +29,7 @@ import {
 } from './shaders'
 
 export interface BadgeTextures {
+  hasInset: boolean
   surface: WebGLTexture
   albedo: WebGLTexture
   weights: WebGLTexture
@@ -69,6 +73,30 @@ export interface DrawParams {
   shadow: number
   padding: number
   shine: number
+}
+
+export interface ScheduledDraw {
+  params: DrawParams
+  width: number
+  height: number
+}
+
+// Compare the actual draw inputs, including the currently loaded resources
+// (options can already describe their replacements). Material slots and the
+// linear locked colour are separate values on each badge.
+function sameDraw(a: DrawParams, b: DrawParams): boolean {
+  if (a.maps !== b.maps || a.env !== b.env) return false
+  for (const key of Object.keys(a) as (keyof DrawParams)[]) {
+    if (key !== 'materials' && key !== 'lockedColor' && !Object.is(a[key], b[key])) return false
+  }
+  return a.lockedColor.every((value, i) => value === b.lockedColor[i]) &&
+    a.materials.every((material, i) => {
+      const other = b.materials[i]
+      for (const key of Object.keys(material) as (keyof ResolvedMaterial)[]) {
+        if (!Object.is(material[key], other[key])) return false
+      }
+      return true
+    })
 }
 
 type Uniforms = Record<string, WebGLUniformLocation | null>
@@ -137,6 +165,7 @@ export class Renderer {
   private shadowQuad!: WebGLVertexArrayObject
   private emptyVao!: WebGLVertexArrayObject
   private fbo!: WebGLFramebuffer
+  private sizer = new CanvasSizer()
   // GPU resources shared by every badge showing the same artwork or environment.
   private badgeCache = new SharedCache<BadgeTextures>(4000, (t) => this.isLive(t) && this.deleteBadgeTextures(t))
   private envCache = new SharedCache<EnvTextures>(5000, (t) => {
@@ -181,8 +210,12 @@ export class Renderer {
     })
     if (!gl) throw new Error('badgecraft: WebGL2 is not available')
     this.gl = gl
-    this.canvas.addEventListener('webglcontextlost', (e) => e.preventDefault())
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      resetDrawBatch()
+      e.preventDefault()
+    })
     this.canvas.addEventListener('webglcontextrestored', () => {
+      resetDrawBatch()
       this.badgeCache.clear()
       this.envCache.clear()
       this.init()
@@ -301,6 +334,7 @@ export class Renderer {
       albedo: this.texture(gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, out.size, out.albedo, true),
       weights: this.texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, out.size, out.weights, true),
       size: out.size,
+      hasInset: out.hasInset,
       heightScale: out.heightScale,
       generation: this.generation,
     }
@@ -434,8 +468,7 @@ export class Renderer {
   ): void {
     const gl = this.gl
     const p = this.envProgram
-    const { intensity } = spec
-    const lights = spec.lights.slice(0, MAX_LIGHTS)
+    const { intensity, lights } = spec
     const dirs = new Float32Array(MAX_LIGHTS * 3)
     const colors = new Float32Array(MAX_LIGHTS * 3)
     const shapes = new Float32Array(MAX_LIGHTS * 4)
@@ -540,16 +573,15 @@ export class Renderer {
     gl.deleteTexture(tmp)
   }
 
-  private ensureSize(w: number, h: number): void {
-    const c = this.canvas
-    if (c.width >= w && c.height >= h) return
-    c.width = Math.max(c.width, Math.ceil(w / 128) * 128)
-    c.height = Math.max(c.height, Math.ceil(h / 128) * 128)
-  }
-
   /** Draw a badge and copy the result into `target`. */
-  draw(p: DrawParams, target: CanvasRenderingContext2D): void {
+  draw(p: DrawParams, target: CanvasRenderingContext2D, scheduled = false): void {
     const gl = this.gl
+    // Consume before touching GL. Direct draws (resize, exports, renderFrame)
+    // and failed draws must invalidate the previous result.
+    const batch = scheduled ? drawBatch : undefined
+    const previous = batch?.previous
+    if (batch) batch.previous = undefined
+    else resetDrawBatch()
     if (gl.isContextLost()) return
     // MSAA only covers triangle edges. Shade four samples per output pixel
     // as well, then resolve to the public canvas to smooth wires/reflections.
@@ -557,8 +589,25 @@ export class Renderer {
     const sampleScale = Math.max(1, Math.min(2, this.renderLimit / Math.max(p.width, p.height)))
     const w = Math.round(p.width * sampleScale)
     const h = Math.round(p.height * sampleScale)
-    this.ensureSize(w, h)
+    this.sizer.fit(this.canvas, w, h, currentFrame())
 
+    const { width, height } = this.canvas
+    const reusable = batch && p.maps.generation === this.generation && p.env.generation === this.generation &&
+      gl.drawingBufferWidth === width && gl.drawingBufferHeight === height
+    if (!reusable || !previous || previous.width !== width || previous.height !== height ||
+        !sameDraw(previous.params, p)) {
+      this.render(p, sampleScale, w, h)
+    }
+
+    target.clearRect(0, 0, target.canvas.width, target.canvas.height)
+    target.imageSmoothingEnabled = true
+    target.imageSmoothingQuality = 'high'
+    target.drawImage(this.canvas, 0, height - h, w, h, 0, 0, target.canvas.width, target.canvas.height)
+    if (reusable && !gl.isContextLost()) batch.previous = { params: p, width, height }
+  }
+
+  private render(p: DrawParams, sampleScale: number, w: number, h: number): void {
+    const gl = this.gl
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, w, h)
     gl.enable(gl.SCISSOR_TEST)
@@ -664,11 +713,6 @@ export class Renderer {
     }
     gl.bindVertexArray(null)
     gl.disable(gl.SCISSOR_TEST)
-
-    target.clearRect(0, 0, target.canvas.width, target.canvas.height)
-    target.imageSmoothingEnabled = true
-    target.imageSmoothingQuality = 'high'
-    target.drawImage(this.canvas, 0, this.canvas.height - h, w, h, 0, 0, target.canvas.width, target.canvas.height)
   }
 
   private setMaterials(u: Uniforms, mats: DrawParams['materials']): void {
