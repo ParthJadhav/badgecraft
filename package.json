@@ -116,8 +116,9 @@
     "build:studio": "vite build playground",
     "test:studio:built": "node scripts/studio-check.mjs --built",
     "test:docs": "node scripts/docs-check.mjs",
-    "verify:browser": "npm run build && npm run test:browser && npm run test:studio && npm run test:studio:built && npm run test:bugbash",
-    "verify:all": "npm run verify && npm run verify:browser && npm run test:tarball",
+    "verify:browser": "npm run build && npm run test:integrations",
+    "test:integrations": "npm run test:browser && npm run test:studio && npm run test:studio:built && npm run test:bugbash",
+    "verify:all": "npm run verify && npm run test:integrations && npm run test:tarball",
     "perf:bake": "node scripts/bake-profile.mjs",
     "perf:baseline": "node scripts/baseline.mjs"
   },
