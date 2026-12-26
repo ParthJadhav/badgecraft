@@ -60,6 +60,8 @@ try {
   await wire.press('Enter')
   check('typing the automatic slider position sets an explicit width', await wire.inputValue() === '1.2%' && await auto.isEnabled())
   await page.getByRole('button', { name: 'Get code' }).click()
+  const apple = await readFile(new URL('../playground/public/logos/apple.svg', import.meta.url), 'utf8')
+  check('gallery code includes the original Apple SVG', (await page.locator('#code').textContent()).includes(apple.trim()))
   check('generated code includes the numeric wire width', (await page.locator('#code').textContent()).includes('"outline": 0.012'))
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
@@ -91,11 +93,10 @@ try {
   check('glass tint, transmission and frosting reach generated code', ['"preset": "glass"', '"color": "#3182ed"', '"transmission": 0.7', '"roughness": 0.42'].every(value => glassCode.includes(value)))
   await page.keyboard.press('Escape')
   // One click turns any artwork into a thick glass body, and undoes in one step.
-  const wires = await page.locator('.stage canvas').screenshot()
+  const wires = await page.locator('.stage canvas').evaluate(canvas => canvas.toDataURL())
   await page.getByRole('button', { name: /^Solid glass/ }).click()
   check('solid glass tints single-ink artwork', await radio(page, 'metal', 'glass').isChecked() && await radio(page, 'mode', 'embossed').isChecked() && !(await page.locator('[name=metalTint]').locator('..').getByText('SVG', { exact: true }).isVisible()) && await page.locator('[name=baseColor]').inputValue() === '#4a7dff')
-  await page.waitForTimeout(500)
-  check('solid glass resculpts the preview', !wires.equals(await page.locator('.stage canvas').screenshot()))
+  check('solid glass resculpts the preview', await waitForCanvasPixels(page, '.stage canvas', wires, 'change'))
   await page.screenshot({ path: `${artifactDir}/solid-glass.png` })
   await page.getByRole('button', { name: 'Undo' }).click()
   check('solid glass is a single undo step', !(await radio(page, 'mode', 'embossed').isChecked()))
@@ -307,12 +308,25 @@ try {
   check('the main action stays on the first screen under a three-line headline', await page.locator('.hero h1').evaluate((h1) => h1.offsetHeight > 100) && await actionOnFirstScreen())
 
   const storagePage = await context.newPage()
+  // Vite serves raw imports as modules in development. The built Studio
+  // should need no separate requests for either artwork or thumbnails.
+  const svgRequests = []
+  if (built) await storagePage.route(/\.svg(?:\?|$)/, (route) => {
+    svgRequests.push(route.request().url())
+    return route.abort()
+  })
   await storagePage.addInitScript(() => {
     Storage.prototype.getItem = () => { throw new Error('Storage disabled') }
     Storage.prototype.setItem = () => { throw new Error('Storage disabled') }
   })
   await storagePage.goto(`${base}/studio.html`); await ready(storagePage)
   check('Studio works when local storage is blocked', await storagePage.locator('#png').isEnabled())
+  const previews = await storagePage.locator('.artwork-tile img').evaluateAll(async images => {
+    await Promise.all(images.map(image => image.decode()))
+    return images.length
+  })
+  check('all eight artwork previews decode and can be selected', previews === 8 && await storagePage.locator('input[name=artwork]:enabled').count() === 8)
+  if (built) check('the built Studio starts without requesting SVG files', svgRequests.length === 0)
   await storagePage.close()
   if (built) {
     for (const demo of ['react', 'vue', 'element']) {

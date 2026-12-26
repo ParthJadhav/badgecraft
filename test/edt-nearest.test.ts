@@ -1,3 +1,4 @@
+import { deepStrictEqual } from 'node:assert'
 import { describe, expect, it } from 'vitest'
 import { edt2dNearest, INF } from '../src/bake/edt'
 
@@ -48,8 +49,8 @@ describe('nearest distance transform', () => {
       }
       const grid = input.slice()
       const nearest = edt2dNearest(grid, width, height)
-      expect(grid).toEqual(expectedDistance)
-      expect(nearest).toEqual(expectedNearest)
+      deepStrictEqual(grid, expectedDistance)
+      deepStrictEqual(nearest, expectedNearest)
     },
     // The brute-force reference is O(pixels × seeds) and exceeds the 5 s default on a loaded machine.
     60_000,

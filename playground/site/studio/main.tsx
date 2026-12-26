@@ -1,19 +1,24 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { loadArtworkLibrary } from '../shared/artwork'
+import type { ArtworkId } from '../shared/artwork'
+import google from '/logos/google.svg?raw'
+import apple from '/logos/apple.svg?raw'
+import meta from '/logos/meta.svg?raw'
+import atlassian from '/logos/atlassian.svg?raw'
+import bloom from '/glass/bloom.svg?raw'
+import heart from '/glass/heart.svg?raw'
+import star from '/glass/star.svg?raw'
+import drop from '/glass/drop.svg?raw'
 import { Studio } from './Studio'
 import '../base.css'
 import './studio.css'
 
-// Start fetching the sample artwork before React boots. Rendering once it
-// arrives (rather than suspending) avoids React's Suspense reveal throttle.
-const library = loadArtworkLibrary()
-const root = createRoot(document.getElementById('root')!)
+// Keep the small sample set in the Studio chunk so even a saved draft can
+// open without waiting for the gallery files to download.
+const library = { google, apple, meta, atlassian, bloom, heart, star, drop } satisfies Record<ArtworkId, string>
 
-void library.then((artwork) =>
-  root.render(
-    <StrictMode>
-      <Studio library={artwork} />
-    </StrictMode>,
-  ),
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Studio library={library} />
+  </StrictMode>,
 )

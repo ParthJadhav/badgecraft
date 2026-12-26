@@ -20,9 +20,16 @@ const rescheduled = new Set<FrameTask>()
 let raf = 0
 let last = 0
 let ticking = false
+let frameId = 0
+
+/** Draws outside the scheduler (e.g. exports) don't belong to a batch. */
+export function currentFrame(): number | undefined {
+  return ticking ? frameId : undefined
+}
 
 function tick(now: number): void {
   raf = 0
+  frameId++
   ticking = true
   const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60
   last = now
