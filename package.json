@@ -111,7 +111,7 @@
     "doctor": "node scripts/react-doctor.mjs",
     "verify": "npm run typecheck && npm test && npm run test:package && npm run test:docs && npm run test:cli && npm run doctor",
     "prepack": "npm run build",
-    "test:cli": "node --test test/cli.test.mjs test/studio-server.test.mjs",
+    "test:cli": "node --test --test-concurrency=2 test/cli.test.mjs test/cli-batch.test.mjs test/studio-server.test.mjs",
     "test:tarball": "node scripts/tarball-check.mjs",
     "build:studio": "vite build playground",
     "test:studio:built": "node scripts/studio-check.mjs --built",

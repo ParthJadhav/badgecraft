@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        include: &platforms
           - os: ubuntu-latest
             node: 22
           - os: macos-latest
@@ -25,17 +25,20 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &setup-node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ${{ matrix.node }}
-      - uses: pnpm/action-setup@d9184bf108216479bc5a137cc391f4d7b14c870b # v6.1.0
-      - run: pnpm install --frozen-lockfile
+      - &setup-pnpm
+        uses: pnpm/action-setup@d9184bf108216479bc5a137cc391f4d7b14c870b # v6.1.0
+      - &install
+        run: pnpm install --frozen-lockfile
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:package
       - run: npm run test:docs
-      - run: npm run test:cli
       - run: npm run test:tarball
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: matrix.os == 'ubuntu-latest'
@@ -43,27 +46,63 @@ jobs:
           name: npm-package
           path: artifacts/release/*
           if-no-files-found: error
+      # Exercise the same Studio build we just packed on macOS.
+      - run: npm run test:studio:built
+        if: matrix.os == 'macos-latest'
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && matrix.os == 'macos-latest'
+        with:
+          name: browser-reports
+          path: artifacts/studio-check/
+  cli:
+    name: CLI / ${{ matrix.os }} / Node ${{ matrix.node }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *platforms
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *setup-node
+      - *setup-pnpm
+      - *install
+      - run: npm run build
+      # The CLI files use isolated temp directories and read the same finished build.
+      - run: npm run test:cli
   browser:
     name: Browser and Studio
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - *checkout
+      - &setup-node-24
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
-      - uses: pnpm/action-setup@d9184bf108216479bc5a137cc391f4d7b14c870b # v6.1.0
-      - run: pnpm install --frozen-lockfile
+      - *setup-pnpm
+      - *install
       - run: npm run test:browser
       - run: npm run test:studio
-      - run: npm run build
-      - run: npm run test:studio:built
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: studio-source
+          path: artifacts/studio-check/
+  bugbash:
+    name: Bugbash and React Doctor
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *setup-node-24
+      - *setup-pnpm
+      - *install
       - run: npm run test:bugbash
       - run: npm run doctor
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: browser-reports
-          path: |
-            artifacts/studio-check/
-            node_modules/.cache/react-doctor/report.json
+          name: react-doctor
+          path: node_modules/.cache/react-doctor/report.json
+          include-hidden-files: true
