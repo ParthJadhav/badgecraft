@@ -26,6 +26,7 @@ import {
 } from './shaders'
 
 export interface BadgeTextures {
+  hasInset: boolean
   surface: WebGLTexture
   albedo: WebGLTexture
   weights: WebGLTexture
@@ -300,6 +301,7 @@ export class Renderer {
       albedo: this.texture(gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, out.size, out.albedo, true),
       weights: this.texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, out.size, out.weights, true),
       size: out.size,
+      hasInset: out.hasInset,
       heightScale: out.heightScale,
       generation: this.generation,
     }
