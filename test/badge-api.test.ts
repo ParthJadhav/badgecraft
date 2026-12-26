@@ -8,7 +8,7 @@ vi.mock('../src/render/renderer', () => ({ Renderer: { shared: vi.fn(() => null)
 vi.mock('../src/pipeline', () => ({}))
 vi.mock('../src/svg/load', () => ({ loadSvgSource: async (source: string) => source }))
 vi.mock('../src/svg/prepare', () => ({
-  parseSvg: () => ({ hasAttribute: () => false, setAttribute: () => {} }),
+  parseSvg: () => ({ hasAttribute: () => false, setAttribute: () => {}, querySelector: () => null }),
 }))
 vi.mock('../src/scheduler', () => ({ schedule: vi.fn(), unschedule: vi.fn() }))
 
@@ -89,6 +89,36 @@ describe('flat fallback lifecycle and exports', () => {
     badge.frame(1 / 60)
     expect(draw).toHaveBeenCalledOnce()
     expect(draw.mock.calls[0].slice(1)).toEqual([20, 35, 60, 30])
+  })
+
+  it('repaints the decoded inline artwork for relief edits without repeating readiness', async () => {
+    const onReady = vi.fn()
+    const badge = createBadge({ onReady })
+    resizeCanvas(100)
+    await badge.ready
+    const image = draw.mock.calls[0][0]
+    badge.update({ relief: { depth: 0.08 } })
+    await vi.waitFor(() => expect(draw).toHaveBeenCalledTimes(2))
+    expect(draw.mock.calls[1][0]).toBe(image)
+    expect(decodeImage).toHaveBeenCalledOnce()
+    expect(onReady).toHaveBeenCalledOnce()
+  })
+
+  it.each([{ color: 'red' }, { svg: '<svg><path/></svg>' }])('retries a failed replacement on a relief edit after %o', async change => {
+    const onError = vi.fn()
+    const badge = createBadge({ onError })
+    resizeCanvas(100)
+    await badge.ready
+    const image = draw.mock.calls[0][0]
+    decodeImage.mockRejectedValueOnce(new Error('decode failed'))
+    badge.update(change)
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
+    badge.toDataURL()
+    expect(draw.mock.calls[1][0]).toBe(image)
+    badge.update({ relief: { depth: 0.08 } })
+    await vi.waitFor(() => expect(draw).toHaveBeenCalledTimes(3))
+    expect(draw.mock.calls[2][0]).not.toBe(image)
+    expect(decodeImage).toHaveBeenCalledTimes(3)
   })
 
   it('waits for a positive canvas before reporting its initial draw', async () => {
