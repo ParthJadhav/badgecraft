@@ -94,6 +94,35 @@ export function parseSvg(source: string): Element {
   return root
 }
 
+const pathData = /^[MmZzLlHhVvCcSsQqTtAaEe\d\s.,+-]+$/
+const hexColor = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i
+
+const staticElements = /^(svg|g|path|rect|circle|ellipse|line|polyline|polygon|defs|linearGradient|radialGradient|stop)$/
+const numericAttributes = /^(viewBox|width|height|points|x[12]?|y[12]?|cx|cy|r[xy]?|offset|stroke-width|opacity|fill-opacity|stroke-opacity|stop-opacity)$/
+
+/**
+ * Only skip reclassification for simple, self-contained vector artwork.
+ * Check parsed attributes so XML escapes cannot hide CSS dependencies.
+ * Shadow DOM still inherits custom properties and can depend on page fonts.
+ */
+export function isStaticArtwork(source: string, { color, frame }: PrepareOptions): boolean {
+  if (!hexColor.test(color) || (frame && !pathData.test(frame.path))) return false
+  const root = parseSvg(source)
+  for (const el of [root, ...root.querySelectorAll('*')]) {
+    if (!staticElements.test(el.localName)) return false
+    for (const { name, value } of el.attributes) {
+      if (name === 'xmlns' || name === 'id' || name.startsWith('data-')) continue
+      if (name === 'd' && pathData.test(value)) continue
+      if (name === 'transform' && /^(rotate|translate|scale|matrix)\([\d\s.,eE+-]+\)$/.test(value)) continue
+      if (/^(fill|stroke|color|stop-color)$/.test(name) &&
+          (hexColor.test(value) || /^(none|currentColor|url\(#[\w-]+\))$/.test(value))) continue
+      if (numericAttributes.test(name) && /^[\d\s.,%eE+-]+$/.test(value)) continue
+      return false
+    }
+  }
+  return true
+}
+
 type Box = [number, number, number, number]
 
 function readViewBox(svg: Element): Box | null {

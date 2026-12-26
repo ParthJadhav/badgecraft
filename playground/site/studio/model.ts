@@ -191,6 +191,7 @@ export function isSingleInk(source: string, currentColor: string): boolean {
     const ink = paint.trim().toLowerCase().replace(/^currentcolor$/, currentColor.toLowerCase())
     if (/^(none|transparent|inherit|url\()/.test(ink)) continue
     inks.add(ink.replace(/^black$/, '#000').replace(/^white$/, '#fff').replace(/^#([\da-f])([\da-f])([\da-f])$/, '#$1$1$2$2$3$3'))
+    if (inks.size > 1) return false
   }
   // Unpainted shapes are black.
   if (inks.size === 0) return true
@@ -215,6 +216,7 @@ export function solidGlassPatch(state: Pick<StudioState, 'frame' | 'color'>, sou
 
 /** After an edit, fit the solid glass look to the new artwork unless it was customised. */
 export function refitSolidGlass(before: StudioState, beforeSource: string, after: StudioState, source: string): StudioState {
+  if (before.metal !== solidGlass.metal.preset) return after
   if (before.frame === after.frame && before.color === after.color && beforeSource === source) return after
   const worn = Object.entries(solidGlassPatch(before, beforeSource))
   const kept = worn.every(([key, value]) => before[key as keyof StudioState] === value && after[key as keyof StudioState] === value)

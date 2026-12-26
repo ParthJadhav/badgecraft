@@ -3,7 +3,6 @@ import { parseArgs } from 'node:util'
 import { createReadStream } from 'node:fs'
 import { readFile, writeFile, mkdir, lstat, stat } from 'node:fs/promises'
 import { resolve, parse, extname, dirname } from 'node:path'
-import { renderBadge } from './render.mjs'
 import { exportLimits as limits, svgTooLarge } from './shared.mjs'
 
 const help = `badgecraft — turn an SVG into a badge image
@@ -94,6 +93,8 @@ async function convert(input, output, options, force) {
       }
     } catch (error) { if (error.code !== 'ENOENT') throw error }
   }
+  // Loaded only here: it imports Playwright, which help, errors and Studio do not need.
+  const { renderBadge } = await import('./render.mjs')
   const image = await renderBadge(svg, options)
   if (output === '-') {
     await new Promise((resolve, reject) => process.stdout.write(image, (error) => error ? reject(error) : resolve()))

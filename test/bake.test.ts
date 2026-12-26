@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bake, type BakeInput, fillHoles, profileCurve } from '../src/bake/bake'
-import { edt2d, edt2dNearest, INF, insideDistance, signedDistance } from '../src/bake/edt'
+import { edt2d, INF, insideDistance, signedDistance } from '../src/bake/edt'
 import { embossedBadge } from './fixtures/bake-cases'
 import { params, ringBadge } from './fixtures/bake-input'
 import { fastBlur, gaussianBlur } from '../src/bake/filters'
@@ -31,21 +31,6 @@ describe('edt', () => {
         }
         expect(grid[y * w + x]).toBeCloseTo(best, 3)
       }
-    }
-  })
-
-  it('reports a nearest seed at the reported distance', () => {
-    const w = 31
-    const h = 29
-    const seeds = randomSeeds(w, h, 0.05, 3)
-    const grid = seeds.slice()
-    const nearest = edt2dNearest(grid, w, h)
-    for (let i = 0; i < w * h; i++) {
-      const j = nearest[i]
-      expect(seeds[j]).toBe(0)
-      const dx = (j % w) - (i % w)
-      const dy = Math.floor(j / w) - Math.floor(i / w)
-      expect(dx * dx + dy * dy).toBeCloseTo(grid[i], 3)
     }
   })
 

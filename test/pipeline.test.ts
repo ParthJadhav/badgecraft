@@ -6,7 +6,7 @@ const bakeAsync = vi.hoisted(() => vi.fn())
 const prepareSvg = vi.hoisted(() => vi.fn())
 const rasterizeSvg = vi.hoisted(() => vi.fn())
 vi.mock('../src/bake/client', () => ({ bakeAsync }))
-vi.mock('../src/svg/prepare', () => ({ prepareSvg }))
+vi.mock('../src/svg/prepare', () => ({ prepareSvg, isStaticArtwork: (svg: string) => !svg.includes('currentColor') }))
 vi.mock('../src/svg/rasterize', () => ({ rasterizeSvg }))
 
 beforeEach(() => {
@@ -61,10 +61,11 @@ it.each<[string, Partial<BadgeOptions>, number?]>([
   ['outline', { outline: 0.05 }],
   ['metal colour source', { metal: { useSvgColor: true } }],
   ['size', {}, 512],
-])('rasterizes again for a different %s', async (_, options, size) => {
+])('rasterizes again for a different %s', async (field, options, size) => {
   const bake = await pipeline()
-  await bake()
-  await bake(options, size)
+  const source = field === 'color' ? { svg: '<svg><path fill="currentColor"/></svg>' } : {}
+  await bake(source)
+  await bake({ ...source, ...options }, size)
   expect(prepareSvg).toHaveBeenCalledTimes(2)
   expect(rasterizeSvg).toHaveBeenCalledTimes(8)
 })
@@ -207,4 +208,69 @@ it('retries a failed shared raster once for all waiting bakes', async () => {
   expect((await pair()).map(r => r.status)).toEqual(['fulfilled', 'fulfilled'])
   expect(prepareSvg).toHaveBeenCalledTimes(2)
   expect(rasterizeSvg).toHaveBeenCalledTimes(8)
+})
+it('ignores only unused enamel controls when comparing with the installed bake', async () => {
+  const { reliefMaps } = await import('../src/pipeline')
+  const svg = '<svg/>'
+  const { bake } = resolveOptions({ svg })
+  const installed = reliefMaps(svg, bake, 256)
+  const relief = { enamelLevel: 0.5, enamelDome: 0, domeWidth: 0.1 }
+  const edit = resolveOptions({ svg, relief }).bake
+  const request = reliefMaps(svg, edit, 256)
+  const inset = { hasInset: true, heightScale: bake.params.depth }
+  const plain = { ...inset, hasInset: false }
+  expect(request.matchesInstalled(installed.key, bake.params, plain)).toBe(true)
+  expect(request.matchesInstalled(installed.key, bake.params, inset)).toBe(false)
+  for (const other of [
+    reliefMaps('<svg id="b"/>', edit, 256),
+    reliefMaps(svg, edit, 512),
+    reliefMaps(svg, resolveOptions({ svg, relief, frame: 'circle' }).bake, 256),
+    reliefMaps(svg, resolveOptions({ svg, relief, rim: 0.1 }).bake, 256),
+    reliefMaps(svg, resolveOptions({ svg, relief: { ...relief, depth: 0.1 } }).bake, 256),
+  ]) expect(other.matchesInstalled(installed.key, bake.params, plain)).toBe(false)
+  const withDome = resolveOptions({ svg, relief: { ...relief, enamelDome: 0.3 } }).bake
+  const active = reliefMaps(svg, withDome, 256)
+  expect(active.matchesInstalled(request.key, edit.params, inset)).toBe(false)
+  expect(request.matchesInstalled(active.key, withDome.params, inset)).toBe(false)
+})
+
+it('reuses an unclamped wire height up to and including either new depth limit', async () => {
+  const { reliefMaps } = await import('../src/pipeline')
+  const svg = '<svg/>'
+  const { bake } = resolveOptions({ svg })
+  const installed = reliefMaps(svg, bake, 256)
+  const matches = (depth: number, heightScale = 0.025) => {
+    const edit = resolveOptions({ svg, relief: { depth } }).bake
+    return reliefMaps(svg, edit, 256).matchesInstalled(installed.key, bake.params, { hasInset: true, heightScale })
+  }
+  expect(matches(0.025)).toBe(true)
+  expect(matches(0.125)).toBe(true)
+  expect(matches(0.025 - Number.EPSILON)).toBe(false)
+  expect(matches(0.125 + Number.EPSILON)).toBe(false)
+  // At either old limit, the actual tube scale is unknown.
+  expect(matches(0.04, bake.params.depth * 0.2)).toBe(false)
+  expect(matches(0.06, bake.params.depth)).toBe(false)
+})
+
+it('checks the rest of the bake key even when a depth edit preserves wire height', async () => {
+  const { reliefMaps } = await import('../src/pipeline')
+  const svg = '<svg/>'
+  const { bake } = resolveOptions({ svg })
+  const installed = reliefMaps(svg, bake, 256)
+  const relief = { depth: 0.04, enamelLevel: 0.6 }
+  const edit = resolveOptions({ svg, relief }).bake
+  const plain = { hasInset: false, heightScale: 0.025 }
+  const request = reliefMaps(svg, edit, 256)
+  expect(request.matchesInstalled(installed.key, bake.params, plain)).toBe(true)
+  expect(request.matchesInstalled(installed.key, bake.params, { ...plain, hasInset: true })).toBe(false)
+  for (const other of [
+    reliefMaps('<svg id="b"/>', edit, 256),
+    reliefMaps(svg, edit, 512),
+    reliefMaps(svg, resolveOptions({ svg, relief: { ...relief, floor: 0.1 } }).bake, 256),
+  ]) expect(other.matchesInstalled(installed.key, bake.params, plain)).toBe(false)
+  const pillow = resolveOptions({ svg, relief: { profile: 'pillow' } }).bake
+  const next = resolveOptions({ svg, relief: { ...relief, profile: 'pillow' } }).bake
+  // Exercise a raw depth change even if option resolution normalizes pillow depth.
+  next.params.depth = relief.depth
+  expect(reliefMaps(svg, next, 256).matchesInstalled(reliefMaps(svg, pillow, 256).key, pillow.params, plain)).toBe(false)
 })

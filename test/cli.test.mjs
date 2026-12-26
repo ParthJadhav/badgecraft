@@ -94,12 +94,6 @@ test('missing Chrome provides actionable setup instructions', async () => {
   await assert.rejects(renderBadge(svg, { executablePath: join(temp, 'missing-chrome') }), /Install Chrome or set BADGECRAFT_CHROME_PATH/)
 })
 
-test('API validates bounds and rejects network environments', async () => {
-  for (const options of [{ size: 3000 }, { size: NaN }, { timeout: Infinity }, { imageQuality: 3 }, { format: 'svg' }, { environment: 'https://example.com/env.hdr' }]) {
-    await assert.rejects(renderBadge(svg, options))
-  }
-})
-
 test('SVG cannot execute handlers or contact external resources', async () => {
   const { createServer } = await import('node:http')
   const server = createServer((_request, response) => { requests++; response.end('blocked') })
@@ -131,14 +125,6 @@ async function batch(names, content = svg) {
   return { dir, inputs }
 }
 
-test('several files each get a badge next to the SVG', async () => {
-  const { dir, inputs } = await batch(['one.svg', 'two.svg'])
-  const { stdout, stderr } = await run([...inputs, '-s', '64'])
-  assert.equal(stdout, '')
-  assert.equal(stderr.match(/^Created /gm).length, 2)
-  for (const name of ['one', 'two']) pngSize(await readFile(join(dir, `${name}.badge.png`)), 64)
-})
-
 test('--out-dir collects badges for several files or one', async () => {
   const { dir, inputs } = await batch(['a/one.svg', 'b/two.svg'])
   const out = join(dir, 'new', 'badges')
@@ -168,11 +154,9 @@ test('a batch continues past bad files and existing outputs, then lists the fail
   pngSize(await readFile(join(dir, 'good.badge.png')), 64)
   assert.equal(await readFile(join(dir, 'taken.badge.png'), 'utf8'), 'keep me')
   await assert.rejects(readFile(join(dir, 'bad.badge.png')), { code: 'ENOENT' })
-  await run([taken, good, '-s', '64', '--force'])
-  pngSize(await readFile(join(dir, 'taken.badge.png')), 64)
 })
 
-test('a batch reports every existing output without needing Chrome', async () => {
+test('a batch protects every existing output and replaces each with --force', async () => {
   const { dir, inputs } = await batch(['one.svg', 'two.svg'])
   for (const name of ['one', 'two']) await writeFile(join(dir, `${name}.badge.png`), 'keep me')
   await assert.rejects(run(inputs), ({ code, stderr }) => {
@@ -182,6 +166,10 @@ test('a batch reports every existing output without needing Chrome', async () =>
     return true
   })
   for (const name of ['one', 'two']) assert.equal(await readFile(join(dir, `${name}.badge.png`), 'utf8'), 'keep me')
+  const { stdout, stderr } = await run([...inputs, '-s', '64', '--force'])
+  assert.equal(stdout, '')
+  assert.equal(stderr.match(/^Created /gm).length, 2)
+  for (const name of ['one', 'two']) pngSize(await readFile(join(dir, `${name}.badge.png`)), 64)
 })
 
 test('inputs that share an output are rejected before rendering', async () => {

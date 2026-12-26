@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { resolveOptions } from '../src/options'
-import { resolveMaterial } from '../src/materials'
+import { environments } from '../src/environment'
+import type { BadgeOptions } from '../src/types'
+import { stableStringify } from '../src/util'
+import { materials, resolveMaterial } from '../src/materials'
 import { parseColor } from '../src/color'
+import { MAX_LIGHTS } from '../src/render/shaders'
+import type { EnvironmentLight } from '../src/types'
 
 describe('public numeric options', () => {
   it('tints glass fills from the SVG and keeps other glass slots clear by default', () => {
@@ -53,6 +58,45 @@ describe('public numeric options', () => {
   })
 })
 
+it('keys procedural environments and redraws by the first eight light slots in order', () => {
+  const lights = Array.from({ length: MAX_LIGHTS + 1 }, (_, i) => ({ azimuth: -i, elevation: 0 }))
+  const resolve = () => resolveOptions({ svg: '', environment: { lights } })
+  const before = resolve()
+  expect(before.render.environment).toMatchObject({ spec: { lights: lights.slice(0, MAX_LIGHTS) } })
+  lights[MAX_LIGHTS].azimuth = 90
+  const tailEdit = resolve()
+  expect(tailEdit.render.environment).toEqual(before.render.environment)
+  expect(tailEdit.renderKey).toBe(before.renderKey)
+
+  // Moving the edited light into the last visible slot must invalidate both keys.
+  const last = lights.pop()!
+  lights.splice(MAX_LIGHTS - 1, 0, last)
+  const reordered = resolve()
+  expect(reordered.render.environment.key).not.toBe(before.render.environment.key)
+  expect(reordered.renderKey).not.toBe(before.renderKey)
+  expect(reordered.bakeKey).toBe(before.bakeKey)
+})
+
+it('preserves empty light slots without reading beyond the shader limit', () => {
+  const lights = new Array<EnvironmentLight>(MAX_LIGHTS)
+  lights[MAX_LIGHTS - 1] = Object.freeze({ azimuth: 370, elevation: 0 })
+  Object.defineProperty(lights, MAX_LIGHTS, { get() { throw new Error('unused light') } })
+  Object.freeze(lights)
+  const { environment } = resolveOptions({ svg: '', environment: { lights } }).render
+  if (environment.kind !== 'procedural') throw new Error('Expected a procedural environment')
+  expect(environment.spec.lights).toHaveLength(MAX_LIGHTS)
+  expect(0 in environment.spec.lights).toBe(false)
+  expect(environment.spec.lights[MAX_LIGHTS - 1]).toMatchObject({ azimuth: 10, size: [30, 30], intensity: 1 })
+})
+
+it('keeps embedded image data out of the render key and preserves the texture cache key', () => {
+  const url = 'data:image/jpeg;base64,' + 'AAAA'.repeat(1024)
+  const image = resolveOptions({ svg: '', environment: { url, intensity: 2 } })
+  expect(image.render.environment.key).toBe(`url:${url}|2`)
+  expect(image.renderKey).not.toContain(url)
+  expect(image.renderKey).not.toBe(resolveOptions({ svg: '', environment: { url, intensity: 2 }, exposure: 2 }).renderKey)
+})
+
 it('normalizes malformed environment values and extreme rotations', async () => {
   const {resolveEnvironment} = await import('../src/environment')
   const out = resolveEnvironment({intensity: NaN, lights:[{azimuth:Infinity, elevation:NaN, size:NaN, intensity:-3, softness:Infinity}]})
@@ -63,4 +107,53 @@ it('normalizes malformed environment values and extreme rotations', async () => 
   }
   expect(resolveEnvironment({url:'/studio.hdr', intensity:NaN})).toMatchObject({spec:{intensity:1}})
   expect(Number.isFinite(resolveOptions({svg:'',environmentRotation:1e308}).render.envRotation)).toBe(true)
+})
+
+describe('option comparison keys', () => {
+  it('compares extra material fields canonically without calling serialization hooks', () => {
+    const toJSON = () => { throw new Error('unexpected toJSON') }
+    const first = { preset: 'gold' as const, toJSON, id: 3, data: { b: 2, a: 1, toJSON } }
+    const second = { preset: 'gold' as const, data: { a: 1, b: 2 }, id: 3 }
+    const key = resolveOptions({ svg: '', metal: first }).renderKey
+    expect(resolveOptions({ svg: '', metal: second }).renderKey).toBe(key)
+    second.data.b++
+    expect(resolveOptions({ svg: '', metal: second }).renderKey).not.toBe(key)
+    const callbackOnly = { preset: 'gold' as const, toJSON }
+    expect(resolveOptions({ svg: '', metal: callbackOnly }).renderKey).toBe(resolveOptions({ svg: '' }).renderKey)
+  })
+
+  it('reads current values from mutable presets on every update', () => {
+    const options = { svg: '', metal: 'gold', environment: 'studio' } as const
+    const light = environments.studio.lights![0]
+    const { roughness } = materials.gold
+    const { azimuth } = light
+    try {
+      const initial = resolveOptions(options)
+      materials.gold.roughness = 0.77
+      const changed = resolveOptions(options)
+      expect(changed.renderKey).not.toBe(initial.renderKey)
+      light.azimuth += 5
+      const relit = resolveOptions(options)
+      expect(relit.renderKey).not.toBe(changed.renderKey)
+      expect(relit.bakeKey).toBe(initial.bakeKey)
+    } finally {
+      materials.gold.roughness = roughness
+      light.azimuth = azimuth
+    }
+  })
+})
+
+it('keeps the same canonical keys across preset and custom shapes', () => {
+  const toJSON = () => { throw new Error('unexpected toJSON') }
+  const oddColor = { value: '#abc', toJSON } as unknown as string
+  for (const options of [
+    { svg: '', frame: 'circle' },
+    { svg: '', environment: 'soft', relief: { profile: 'pillow' } },
+    { svg: '', color: oddColor, metal: { color: oddColor }, environment: { lights: [{ azimuth: 1, elevation: 2, color: oddColor }] } },
+    { svg: '', frame: { path: 'M0 1Z' }, environment: { lights: [] } },
+  ] satisfies BadgeOptions[]) {
+    const { bake, render, bakeKey, renderKey } = resolveOptions(options)
+    expect(bakeKey).toBe(stableStringify(bake))
+    expect(renderKey).toBe(stableStringify(render))
+  }
 })

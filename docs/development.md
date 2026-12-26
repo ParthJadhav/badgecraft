@@ -20,7 +20,8 @@ Saved measurement snapshots under `artifacts/` are excluded from live-project
 completeness checks; their file integrity is checked by `perf:baseline verify`.
 
 `verify:browser` builds first, then runs source browser integrations, source Studio,
-built Studio and adversarial regressions sequentially. `test:tarball`
+built Studio and adversarial regressions sequentially. `verify:all` runs the same
+`test:integrations` sequence using the fresh build from `verify`. `test:tarball`
 packs the existing build and installs an actual npm tarball in a temporary project, checks public
 imports/types, and exercises Chrome export, bundled Studio and CDN-style embeds.
 It saves the distributable under `artifacts/release/`. Run `pnpm build` or

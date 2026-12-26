@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { choosePreset, currentOptions, defaultState, effectiveValue, generateCode, isSingleInk, refitSolidGlass, restoreState, solidGlassPatch } from '../playground/site/studio/model'
 
 const icon = '<svg><path d="M0 0h9v9z"/></svg>'
@@ -77,6 +77,42 @@ describe('Studio model', () => {
     expect(isSingleInk('<svg><path fill="tomato"/></svg>', '#ffffff')).toBe(false)
     expect(isSingleInk('<svg><image href="a.png"/></svg>', '#ffffff')).toBe(false)
     expect(isSingleInk(colourful, '#ffffff')).toBe(false)
+  })
+
+  it('counts distinct inks after resolving currentColor and equivalent paint values', () => {
+    const ignored = '<path fill="none" stroke="inherit"/><path fill="url(#g)" stroke="transparent"/>'
+    const white = '<path fill=" WHITE " stroke="#fff"/><path style="fill:currentColor"/>'
+    expect(isSingleInk(`<svg>${ignored}</svg>`, '#000000')).toBe(true)
+    expect(isSingleInk(`<svg>${ignored}${white.repeat(100)}</svg>`, '#FFFFFF')).toBe(true)
+    expect(isSingleInk(`<svg>${white.repeat(100)}<path fill="#eee"/></svg>`, '#FFFFFF')).toBe(false)
+  })
+
+  it('stops scanning paints at the second distinct ink', () => {
+    const scan = vi.spyOn(String.prototype, 'matchAll')
+    try {
+      const single = isSingleInk('<svg fill="black"><path fill="#000" stroke="white"/><path fill="red"/></svg>', '#ffffff')
+      const paints = scan.mock.results[0].value
+      expect(single).toBe(false)
+      expect(paints.next().value?.[1]).toBe('red')
+    } finally {
+      scan.mockRestore()
+    }
+  })
+
+  it('skips the solid glass paint scan when editing a gold badge', () => {
+    const gold = defaultState()
+    const framed = { ...gold, frame: 'circle' as const }
+    const scan = vi.spyOn(String.prototype, 'matchAll')
+    let scans
+    try {
+      refitSolidGlass(gold, icon, framed, icon)
+      refitSolidGlass(gold, icon, { ...gold, color: '#ff0000' }, icon)
+      refitSolidGlass(gold, icon, gold, colourful)
+      scans = scan.mock.calls.length
+    } finally {
+      scan.mockRestore()
+    }
+    expect(scans).toBe(0)
   })
 
   it('fits solid glass to the artwork and frame until it is customised', () => {
