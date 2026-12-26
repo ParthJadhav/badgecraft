@@ -198,6 +198,17 @@ export function isSingleInk(source: string, currentColor: string): boolean {
   return inks.size === 1 && !!channels && Math.max(...channels) - Math.min(...channels) < 24
 }
 
+// A frame edit fits both the old and new frame to the same artwork.
+let lastInk: { source: string; currentColor: string; single: boolean } | undefined
+
+function singleInkForGlass(source: string, currentColor: string): boolean {
+  if (lastInk?.source === source && lastInk.currentColor === currentColor) return lastInk.single
+  const single = isSingleInk(source, currentColor)
+  // Pasted text reaches the reducer before validation. Bound retention in UTF-16 code units.
+  lastInk = source.length <= MAX_SVG_BYTES ? { source, currentColor, single } : undefined
+  return single
+}
+
 /**
  * Turn any artwork into one thick piece of glass, keeping its frame and pose.
  * Colourful artwork tints the glass itself. A one-ink icon has no colour to
@@ -205,7 +216,7 @@ export function isSingleInk(source: string, currentColor: string): boolean {
  */
 export function solidGlassPatch(state: Pick<StudioState, 'frame' | 'color'>, source: string): Partial<StudioState> {
   const patch = recipePatch(solidGlass)
-  const single = isSingleInk(source, state.color)
+  const single = singleInkForGlass(source, state.color)
   if (state.frame === 'none') return single ? { ...patch, metalUseSvgColor: null, metalColor: GLASS_TINT } : patch
   const plate = { ...patch, floor: 0.6, edge: 0.05 }
   return single
