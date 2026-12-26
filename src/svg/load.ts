@@ -11,7 +11,7 @@ export async function loadSvgSource(input: string | SVGElement): Promise<string>
   const s = input.trim()
   if (!s) throw new Error('badgecraft: SVG source is empty')
   if (s.startsWith('<')) return s
-  if (/^data:/i.test(s)) {
+  if (/^data:/i.test(s)) return shareDataUrlDecode(s, () => {
     const comma = s.indexOf(',')
     if (comma < 0) throw new Error('badgecraft: invalid SVG data URL')
     const meta = s.slice(0, comma)
@@ -21,7 +21,7 @@ export async function loadSvgSource(input: string | SVGElement): Promise<string>
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-  }
+  })
   const url = new URL(s, document.baseURI).href
   return fetched.get(url, () => {
     const shared = pending.get(url)
@@ -37,4 +37,18 @@ export async function loadSvgSource(input: string | SVGElement): Promise<string>
     pending.set(url, request)
     return request
   })
+}
+
+let recentDataUrl: { url: string; markup: string } | undefined
+
+function shareDataUrlDecode(url: string, decode: () => string): string {
+  // Skip timer overhead for small icons and bound both strings by the encoded length.
+  if (url.length < 4096 || url.length > 2 * 1024 * 1024) return decode()
+  if (recentDataUrl?.url === url) return recentDataUrl.markup
+  const markup = decode()
+  // Microtasks can run between badges' ResizeObserver callbacks. Keep one
+  // successful decode until the timer runs, without extending it on replacement.
+  if (!recentDataUrl) setTimeout(() => { recentDataUrl = undefined }, 0)
+  recentDataUrl = { url, markup }
+  return markup
 }
