@@ -146,6 +146,36 @@ try {
     await fresh.ready
     return b.maps.key === fresh.maps.key && b.toDataURL() === fresh.toDataURL()
   })
+  await check('wire depth edits reuse installed maps and supersede an in-flight bake', async () => {
+    const svg = await (await fetch('/logos/google.svg')).text()
+    const b = make({ svg, quality: 320 })
+    await b.ready
+    const installed = b.maps
+    const height = installed.value.heightScale
+    const edit = async depth => {
+      b.update({ relief: { depth } })
+      while (b.pendingSize) await wait(1)
+    }
+    // Let the out-of-range request start acquiring textures before reversing it.
+    const acquire = b.renderer.acquireBadgeTextures.bind(b.renderer)
+    let started
+    const pending = new Promise(resolve => { started = resolve })
+    b.renderer.acquireBadgeTextures = (...args) => {
+      b.renderer.acquireBadgeTextures = acquire
+      const job = acquire(...args)
+      started({ job })
+      return job
+    }
+    b.update({ relief: { depth: height / 2 } })
+    const { job } = await pending
+    await edit(height)
+    const stale = await job
+    if (b.maps !== installed || stale.entry.refs !== 0) return false
+    await edit(height * 2)
+    if (b.maps !== installed) return false
+    await edit(height / 2)
+    return b.maps !== installed && b.maps.value.heightScale === height / 2
+  })
   await check('enamel edits recheck page-dependent SVG visibility', async () => {
     for (const [paint, color] of [['var(--ink)', '#fff'], ['currentColor', 'unset'], ['currentColor', 'inherit']]) {
       document.body.style.setProperty('--ink', 'transparent')
