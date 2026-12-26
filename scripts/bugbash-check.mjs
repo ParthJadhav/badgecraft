@@ -828,6 +828,55 @@ try {
     const c = make({svg:art.replace('20 10','40 40')}); await c.ready
     return key === c.maps.key
   })
+  await check('a burst skips superseded bakes without canceling another badge’s shared textures', async () => {
+    const at = i => ({ quality: 256, relief: { depth: i / 1000 } })
+    const b = make(at(1)); await b.ready
+    const renderer = b.renderer
+    const acquire = renderer.acquireBadgeTextures
+    // Hold completed acquisitions so the burst fills every slot even on fast workers.
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    const started = []
+    renderer.acquireBadgeTextures = async function(...args) {
+      const job = acquire.apply(this, args)
+      started.push(job)
+      const lease = await job
+      await gate
+      return lease
+    }
+    for (let i = 2; i <= 30; i++) { b.update(at(i)); await wait(0) }
+    renderer.acquireBadgeTextures = acquire
+    const other = make(at(2)); await other.ready
+    const shared = other.maps.value === (await started[0]).value
+    release()
+    while (b.pendingSize) await wait(10)
+    const last = make(at(30)); await last.ready
+    return started.length === 8 && shared && b.maps.value === last.maps.value
+  })
+  await check('a slider drag settles on its last step when workers are blocked', async () => {
+    window.Worker = class { constructor() { throw new Error('blocked') } }
+    const b = make(); await b.ready
+    for (let i = 1; i <= 30; i++) { b.update({ relief: { depth: i / 500 } }); if (i % 10 === 0) await wait(16) }
+    while (b.pendingSize) await wait(10)
+    const c = make({ relief: { depth: 30 / 500 } }); await c.ready
+    return b.maps.key === c.maps.key
+  })
+  await check('context loss during a slider drag restores the last step', async () => {
+    const b = make(); await b.ready
+    const renderer = b.renderer
+    const ext = renderer.gl.getExtension('WEBGL_lose_context')
+    const restored = new Promise(resolve => renderer.canvas.addEventListener('webglcontextrestored', resolve, {once:true}))
+    const step = async (i) => { b.update({ relief: { depth: i / 500 } }); await wait(5) }
+    for (let i = 1; i <= 5; i++) await step(i)
+    ext.loseContext()
+    for (let i = 6; i <= 10; i++) await step(i)
+    await wait(100); ext.restoreContext(); await restored
+    for (let i = 11; i <= 15; i++) await step(i)
+    while (b.pendingSize || !b.env) await wait(10)
+    b.toDataURL()
+    const c = make({ relief: { depth: 15 / 500 } }); await c.ready
+    return b.maps.value === c.maps.value && b.maps.value.generation === renderer.generation && renderer.gl.getError() === renderer.gl.NO_ERROR
+  })
   await check('removing custom element artwork clears stale canvas', async () => {
     await import(srcBase + 'element/index.ts')
     const el = document.createElement('badge-craft'); el.setAttribute('src',art); document.body.append(el); await el.ready

@@ -11,6 +11,9 @@ import type { BadgeOptions, BadgecraftHandle } from './types'
 import { clamp } from './util'
 
 const MAX_PIXELS = 2048
+// Count the whole pipeline, including rasterization and texture upload. Short overlaps
+// can keep the workers fed, but a longer queue makes the last edit wait behind stale work.
+const MAX_BAKES = 8
 /** Yaw speed (degrees/s) above which a released drag keeps spinning freely before settling. */
 const COAST_MIN_SPEED = 120
 
@@ -104,6 +107,9 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private env: Lease<EnvTextures> | null = null
   private fallback: Fallback | null = null
   private bakeToken = 0
+  private baking = 0
+  /** Only the latest options need a bake when a slot opens. */
+  private queued = false
   private envToken = 0
   private visible = true
   private destroyed = false
@@ -260,6 +266,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
+    this.queued = false
     this.bakeToken++
     this.envToken++
     if (!this.isReady) this.rejectReady(new DOMException('badgecraft: destroyed before ready', 'AbortError'))
@@ -351,6 +358,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
 
   private async rebuild(): Promise<void> {
     const token = ++this.bakeToken
+    this.queued = false
+    this.pendingSize = 0
     if (this.canvas.width <= 0 && this.resolved.quality === 'auto') return
     const size = this.targetMapSize()
     this.pendingSize = size
@@ -370,7 +379,18 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       const maps = reliefMaps(source, settings, size)
       if (this.maps?.key === maps.key) return
       if (this.maps && this.mapParams && maps.matchesInstalled(this.maps.key, this.mapParams, this.maps.value)) return
-      const handle = await this.renderer.acquireBadgeTextures(maps.key, maps.bake)
+      if (this.baking >= MAX_BAKES) {
+        this.queued = true
+        return
+      }
+      let handle: Lease<BadgeTextures>
+      this.baking++
+      try {
+        handle = await this.renderer.acquireBadgeTextures(maps.key, maps.bake)
+      } finally {
+        this.baking--
+        if (this.queued) this.rebuild()
+      }
       if (token !== this.bakeToken || this.destroyed) {
         this.renderer.releaseBadgeTextures(handle)
         return
@@ -383,7 +403,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     } catch (error) {
       if (token === this.bakeToken) this.fail(error)
     } finally {
-      if (token === this.bakeToken) this.pendingSize = 0
+      if (token === this.bakeToken && !this.queued) this.pendingSize = 0
     }
   }
 
