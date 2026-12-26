@@ -304,22 +304,42 @@ try {
     const clear = gl.clear.bind(gl)
     let passes = 0
     gl.clear = mask => { passes++; clear(mask) }
-    const read = b => b.ctx.getImageData(0, 0, b.canvas.width, b.canvas.height).data
+    // Chrome can change 2D downsampling after getImageData. Give independent
+    // draws matching readback histories, including the first read on each canvas.
+    const controls = badges.map(b => b.canvas.cloneNode().getContext('2d'))
+    const read = ctx => ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height).data
+    const split = 2
+    let tick = 0
     const checkFrame = async (expected, change, interrupt) => {
+      const before = gl.canvas.width
+      tick++
       passes = 0
       for (const b of badges) {
+        // A skipped copy must fail even when the previous frame looked identical.
+        b.ctx.clearRect(0, 0, b.canvas.width, b.canvas.height)
         b.invalidate()
-        if (b === badges[1] && interrupt) schedule({ frame() { interrupt(b); return false } })
+        if (b === badges[split - 1] && interrupt) schedule({ frame() { interrupt(b); return false } })
       }
       change?.(badges[2])
       await new Promise(requestAnimationFrame)
       if (passes !== expected) throw new Error(`expected ${expected} passes, got ${passes}`)
-      for (const b of badges) {
-        const scheduled = read(b)
+      const after = gl.canvas.width
+      for (const [index, b] of badges.entries()) {
+        // Reproduce the same backing size on both sides of a mid-tick resize.
+        const width = index < split ? before : after
+        if (gl.canvas.width !== width) gl.canvas.width = width
+        const target = b.ctx
+        const scheduled = read(target)
         // Independently draw the exact current motion state, including shine.
-        b.renderNow()
-        const direct = read(b)
-        if (!direct.some(x => x) || scheduled.some((x, i) => x !== direct[i])) throw new Error('RGBA mismatch')
+        const control = controls[index]
+        control.clearRect(0, 0, b.canvas.width, b.canvas.height)
+        b.ctx = control
+        try { b.renderNow() } finally { b.ctx = target }
+        const direct = read(control)
+        if (!direct.some(x => x)) throw new Error(`blank direct draw at tick ${tick}, badge ${index}`)
+        if (scheduled.length !== direct.length) throw new Error('canvas size mismatch')
+        const byte = scheduled.findIndex((x, i) => x !== direct[i])
+        if (byte !== -1) throw new Error(`RGBA mismatch at tick ${tick}, badge ${index}, byte ${byte}: ${scheduled[byte]} vs ${direct[byte]}`)
       }
       if (passes !== expected + badges.length) throw new Error('direct draw reused a pass')
     }
