@@ -79,6 +79,26 @@ describe('Studio model', () => {
     expect(isSingleInk(colourful, '#ffffff')).toBe(false)
   })
 
+  it('counts distinct inks after resolving currentColor and equivalent paint values', () => {
+    const ignored = '<path fill="none" stroke="inherit"/><path fill="url(#g)" stroke="transparent"/>'
+    const white = '<path fill=" WHITE " stroke="#fff"/><path style="fill:currentColor"/>'
+    expect(isSingleInk(`<svg>${ignored}</svg>`, '#000000')).toBe(true)
+    expect(isSingleInk(`<svg>${ignored}${white.repeat(100)}</svg>`, '#FFFFFF')).toBe(true)
+    expect(isSingleInk(`<svg>${white.repeat(100)}<path fill="#eee"/></svg>`, '#FFFFFF')).toBe(false)
+  })
+
+  it('stops scanning paints at the second distinct ink', () => {
+    const scan = vi.spyOn(String.prototype, 'matchAll')
+    try {
+      const single = isSingleInk('<svg fill="black"><path fill="#000" stroke="white"/><path fill="red"/></svg>', '#ffffff')
+      const paints = scan.mock.results[0].value
+      expect(single).toBe(false)
+      expect(paints.next().value?.[1]).toBe('red')
+    } finally {
+      scan.mockRestore()
+    }
+  })
+
   it('skips the solid glass paint scan when editing a gold badge', () => {
     const gold = defaultState()
     const framed = { ...gold, frame: 'circle' as const }

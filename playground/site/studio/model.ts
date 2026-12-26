@@ -191,6 +191,7 @@ export function isSingleInk(source: string, currentColor: string): boolean {
     const ink = paint.trim().toLowerCase().replace(/^currentcolor$/, currentColor.toLowerCase())
     if (/^(none|transparent|inherit|url\()/.test(ink)) continue
     inks.add(ink.replace(/^black$/, '#000').replace(/^white$/, '#fff').replace(/^#([\da-f])([\da-f])([\da-f])$/, '#$1$1$2$2$3$3'))
+    if (inks.size > 1) return false
   }
   // Unpainted shapes are black.
   if (inks.size === 0) return true
