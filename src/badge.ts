@@ -174,7 +174,13 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (next.bakeKey !== prev.bakeKey || this.options.svg !== prevSvg || next.quality !== prev.quality || needsLargerMaps) {
       this.rebuild()
     }
-    if (next.render.environment.key !== prev.render.environment.key) this.loadEnvironment(true)
+    const before = prev.render.environment
+    const after = next.render.environment
+    // Compare normalized image fields directly to avoid flattening large URL cache keys.
+    const environmentChanged = before.kind === 'image' && after.kind === 'image'
+      ? before.spec.url !== after.spec.url || before.spec.intensity !== after.spec.intensity
+      : before.key !== after.key
+    if (environmentChanged) this.loadEnvironment(true)
     if (next.render.interaction !== prev.render.interaction || next.render.locked !== prev.render.locked) {
       this.stopMotion()
       this.applyInteractionStyle()
@@ -186,7 +192,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       if (next.renderKey !== prev.renderKey) schedule(this)
       return
     }
-    if (next.renderKey !== prev.renderKey) this.invalidate()
+    if (environmentChanged || next.renderKey !== prev.renderKey) this.invalidate()
   }
 
   spin(turns = 1): void {
