@@ -270,6 +270,36 @@ try {
   }
   await check('locked badges do not redraw for the pointer', lockedPointer)
   await check('locked fallback does not redraw for the pointer', lockedPointer, true)
+  await check('locked badges skip shading and pose redraws and apply edits on unlock', async () => {
+    const b = make({ locked: true })
+    await b.ready
+    if (!b.renderer) throw new Error('WebGL required')
+    b.host.scrollIntoView()
+    for (let i = 0; i < 3; i++) await nextFrame()
+    const image = () => b.canvas.toDataURL()
+    const initial = image(), start = b.time
+    const draw = b.ctx.drawImage.bind(b.ctx)
+    let draws = 0
+    b.ctx.drawImage = (...args) => { draws++; draw(...args) }
+    const edits = { metal: 'copper', exposure: 1.7, pose: { yaw: 45 } }
+    b.update(edits)
+    await nextFrame()
+    if (draws || image() !== initial || b.time === start) throw new Error('expected a tick without a draw')
+    b.update({ lockedColor: '#ff0000' })
+    await nextFrame()
+    const red = image()
+    if (draws !== 1 || red === initial) return false
+    b.update({ padding: 0.2 })
+    await nextFrame()
+    if (draws !== 2 || image() === red) return false
+    b.update({ interaction: 'drag' })
+    if (b.canvas.style.cursor === 'grab') return false
+    b.update({ locked: false })
+    await nextFrame()
+    const expected = make({ ...edits, padding: 0.2 })
+    await expected.ready
+    return b.canvas.style.cursor === 'grab' && image() === expected.canvas.toDataURL()
+  })
   await check('unlocking lets the pointer tilt again and locking returns the badge to flat', async () => {
     const b = make({ locked: true }); await b.ready; b.host.scrollIntoView()
     const { left, top } = b.canvas.getBoundingClientRect()
