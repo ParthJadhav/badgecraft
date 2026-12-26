@@ -1,3 +1,4 @@
+import type { BakeParams } from './bake/bake'
 import type { Lease } from './cache'
 import { linearRgb } from './color'
 import { DEFAULT_SIZE, resolveOptions, resolvePose, type Resolved, type RenderSettings } from './options'
@@ -78,6 +79,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private resolved: Resolved
   private renderer: Renderer | null
   private maps: Lease<BadgeTextures> | null = null
+  private mapParams?: BakeParams
   private mapSize = 0
   private pendingSize = 0
   private env: Lease<EnvTextures> | null = null
@@ -309,8 +311,10 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         this.paintFallback()
         return
       }
-      const maps = reliefMaps(source, this.resolved.bake, size)
+      const settings = this.resolved.bake
+      const maps = reliefMaps(source, settings, size)
       if (this.maps?.key === maps.key) return
+      if (this.maps && this.mapParams && maps.matchesEnamelEdit(this.maps.key, this.mapParams, this.maps.value.hasInset)) return
       const handle = await this.renderer.acquireBadgeTextures(maps.key, maps.bake)
       if (token !== this.bakeToken || this.destroyed) {
         this.renderer.releaseBadgeTextures(handle)
@@ -318,6 +322,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       }
       if (this.maps) this.renderer.releaseBadgeTextures(this.maps)
       this.maps = handle
+      this.mapParams = settings.params
       this.mapSize = size
       this.invalidate()
     } catch (error) {

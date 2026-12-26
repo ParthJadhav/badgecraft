@@ -62,6 +62,45 @@ try {
     const b = make({ svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image href="data:image/png;base64,broken" onerror="window.__svgExecuted=true"/><circle r="4" cx="5" cy="5"/></svg>' })
     await settle(b.ready); await wait(150); return !window.__svgExecuted
   })
+  await check('unused enamel edits preserve the lease until the controls affect an inset', async () => {
+    const b = make({ quality: 128, mode: 'embossed' })
+    await b.ready
+    const edit = async (patch, reuse) => {
+      const before = b.maps
+      b.update(patch)
+      while (b.pendingSize) await wait(1)
+      if ((b.maps === before) !== reuse) throw new Error('Unexpected map reuse for ' + JSON.stringify(patch))
+    }
+    const relief = { enamelLevel: .42, enamelDome: .3, domeWidth: .2 }
+    await edit({ relief }, true)
+    await edit({ quality: 160, relief: { ...relief, enamelLevel: .48 } }, false)
+    const svg = art.replace('<rect', '<rect data-relief="inset"')
+    await edit({ svg }, false)
+    await edit({ relief }, false)
+    await edit({ relief: { ...relief, enamelDome: 0 } }, false)
+    await edit({ relief: { ...relief, enamelDome: 0, domeWidth: .12 } }, true)
+    await edit({ relief: { ...relief, domeWidth: .12 } }, false)
+    const fresh = make({ svg, quality: 160, mode: 'embossed', relief: { ...relief, domeWidth: .12 } })
+    await fresh.ready
+    return b.maps.key === fresh.maps.key && b.toDataURL() === fresh.toDataURL()
+  })
+  await check('enamel edits recheck page-dependent SVG visibility', async () => {
+    for (const [paint, color] of [['var(--ink)', '#fff'], ['currentColor', 'unset'], ['currentColor', 'inherit']]) {
+      document.body.style.setProperty('--ink', 'transparent')
+      document.body.style.color = 'transparent'
+      const svg = art.replace('currentColor', paint).replace('</svg>', '<circle r="3" fill="#fff"/></svg>')
+      const b = make({ svg, color, mode: 'embossed', quality: 128 })
+      await b.ready
+      const before = b.toDataURL()
+      document.body.style.setProperty('--ink', 'red')
+      document.body.style.color = 'red'
+      b.update({ relief: { enamelLevel: .37 } })
+      while (b.pendingSize) await wait(1)
+      if (before === b.toDataURL()) throw new Error('Stale paint for ' + paint + ' with color ' + color)
+      b.destroy()
+    }
+    return true
+  })
   await check('single gradient retains enamel colours in auto mode', async () => {
     const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
     const svg = '<svg viewBox="0 0 10 10"><defs><linearGradient id="a"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="10" height="10" fill="url(#a)"/></svg>'
