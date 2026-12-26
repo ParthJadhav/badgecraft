@@ -15,7 +15,9 @@ function setup() {
   return {
     size,
     resizes: () => resizes,
-    draw: (px: number, times = 1, h = px) => { for (let i = 0; i < times; i++) sizer.fit(canvas, px, h) },
+    draw: (px: number, times = 1, h = px, frame?: number) => {
+      for (let i = 0; i < times; i++) sizer.fit(canvas, px, h, frame)
+    },
   }
 }
 
@@ -44,6 +46,43 @@ describe('CanvasSizer', () => {
     draw(700)
     draw(220, 7)
     expect(size).toEqual({ width: 768, height: 768 })
+  })
+
+  it('forgets an old shrink after a long run at the smaller size', () => {
+    const { size, draw } = setup()
+    draw(2048)
+    draw(220, 8)
+    draw(2048)
+    draw(220, 8)
+    expect(size.width).toBe(2048) // An immediate regrowth still backs off.
+    draw(220, 300)
+    draw(2048)
+    draw(220, 8)
+    expect(size).toEqual({ width: 256, height: 256 })
+  })
+
+  it('keeps both axes for alternating wide and tall draws, then releases only the unused axis', () => {
+    const { size, resizes, draw } = setup()
+    for (let i = 0; i < 100; i++) { draw(1900, 1, 215); draw(116, 1, 1850) }
+    expect(size).toEqual({ width: 1920, height: 1920 })
+    expect(resizes()).toBe(2)
+    draw(116, 8, 1850)
+    expect(size).toEqual({ width: 256, height: 1920 })
+    expect(resizes()).toBe(3)
+  })
+
+  it('avoids shrinking between large draws in consecutive frames regardless of batch size or order', () => {
+    const { size, resizes, draw } = setup()
+    for (let frame = 1; frame <= 30; frame++) {
+      const before = [0, 150, 300][frame % 3]
+      draw(220, before, 220, frame)
+      draw(2048, 1, 2048, frame)
+      draw(220, 300 - before, 220, frame)
+    }
+    expect(resizes()).toBe(2)
+    draw(220, 20, 220, 31)
+    draw(220, 20, 220, 32)
+    expect(size).toEqual({ width: 256, height: 256 })
   })
 
   it('does not reallocate for one size, or for sizes close to each other', () => {

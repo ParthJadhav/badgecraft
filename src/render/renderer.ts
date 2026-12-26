@@ -9,6 +9,7 @@ import { SharedCache, type Lease } from '../cache'
 import { linearRgb, srgbToLinear } from '../color'
 import type { ResolvedEnvironment, ResolvedProceduralEnvironment } from '../environment'
 import type { ResolvedMaterial } from '../materials'
+import { currentFrame } from '../scheduler'
 import { CanvasSizer } from './canvas-size'
 import { decodeHdr } from './hdr'
 import { reliefMesh } from './mesh'
@@ -551,7 +552,7 @@ export class Renderer {
     const sampleScale = Math.max(1, Math.min(2, this.renderLimit / Math.max(p.width, p.height)))
     const w = Math.round(p.width * sampleScale)
     const h = Math.round(p.height * sampleScale)
-    this.sizer.fit(this.canvas, w, h)
+    this.sizer.fit(this.canvas, w, h, currentFrame())
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, w, h)
