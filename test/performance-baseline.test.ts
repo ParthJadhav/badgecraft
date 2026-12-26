@@ -22,7 +22,7 @@ it('captures generated and uncommitted files and refuses to overwrite a referenc
   await createBaseline(root, output)
   const manifest = await verifyBaseline(output)
   expect(Object.keys(manifest.files)).toEqual(['package.json', 'src/bake/worker-code.generated.ts'])
-  await expect(createBaseline(root, output)).rejects.toThrow()
+  await expect(createBaseline(root, output)).rejects.toMatchObject({ code: 'EEXIST' })
   expect(await readFile(join(output, 'package.json'), 'utf8')).toContain('fixture')
   await expect(assertStableSource(join(root, 'src'), manifest.sourceSha256)).resolves.toBeUndefined()
   await writeFile(join(root, 'src/new.ts'), 'export const changed = true')
