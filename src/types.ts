@@ -170,6 +170,7 @@ export interface ProceduralEnvironment {
   bottom?: string
   /** Overall multiplier. */
   intensity?: number
+  /** Only the first eight array slots contribute to the lighting. */
   lights?: EnvironmentLight[]
 }
 
