@@ -245,6 +245,34 @@ try {
     return b.yaw.x === 0 && b.pitch.x === 0
   })
   await check('fallback accepts namespace-free SVG', async () => { const b = make(); return await settle(b.ready) === 'ready' }, true)
+  await check('fallback only reuses static inline artwork across relief edits', async () => {
+    const b = make({ color: 'red' })
+    await b.ready
+    const update = async options => {
+      b.update(options)
+      while (b.pendingSize) await nextFrame()
+    }
+    const decode = HTMLImageElement.prototype.decode
+    let decodes = 0
+    HTMLImageElement.prototype.decode = function () { decodes++; return decode.call(this) }
+    const pixel = () => b.canvas.getContext('2d').getImageData(50, 50, 1, 1).data
+    await update({ relief: { depth: 0.08 } })
+    if (decodes !== 0 || pixel()[0] !== 255) return false
+    const element = new DOMParser().parseFromString(art.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), 'image/svg+xml').documentElement
+    for (const svg of [
+      art.replace('<rect', '<style>@media screen { rect { fill: red } }</style><rect'),
+      art.replace('<rect', '<rect style="fill: red"'),
+      art.replace('<rect', '<image href="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="/><rect'),
+      element,
+    ]) {
+      await update({ svg, relief: {} })
+      if (svg === element) element.querySelector('rect').setAttribute('fill', 'blue')
+      decodes = 0
+      await update({ relief: { depth: 0.08 } })
+      if (decodes !== 1) return false
+    }
+    return pixel()[2] === 255
+  }, true)
   await check('fallback uses currentColor and updates it', async () => {
     const b = make({ svg: art.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), color:'#ff0000' }); await b.ready
     const pixel = () => [...b.canvas.getContext('2d').getImageData(50,50,1,1).data]

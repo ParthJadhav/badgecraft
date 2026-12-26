@@ -25,6 +25,11 @@ interface Spring {
   target: number
 }
 
+interface Fallback {
+  image: HTMLImageElement
+  reusable: boolean
+}
+
 function stepSpring(s: Spring, dt: number, stiffness: number, damping: number): boolean {
   const steps = Math.ceil(dt / (1 / 240))
   const h = dt / steps
@@ -62,7 +67,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private mapSize = 0
   private pendingSize = 0
   private env: Lease<EnvTextures> | null = null
-  private fallbackImage: HTMLImageElement | null = null
+  private fallback: Fallback | null = null
   private bakeToken = 0
   private envToken = 0
   private visible = true
@@ -147,6 +152,11 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     this.options = { ...options }
     this.resolved = resolveOptions(this.options)
     const next = this.resolved
+    // Keep painting the old image while its replacement loads, but never reuse
+    // it for the new inputs, even if that load fails or is superseded.
+    if (this.fallback && (this.options.svg !== prevSvg || next.bake.prepare.color !== prev.bake.prepare.color)) {
+      this.fallback.reusable = false
+    }
     const needsLargerMaps = next.quality === 'auto' && next.render.padding !== prev.render.padding && outgrows(this.targetMapSize(), this.mapSize)
     if (next.bakeKey !== prev.bakeKey || this.options.svg !== prevSvg || next.quality !== prev.quality || needsLargerMaps) {
       this.rebuild()
@@ -209,7 +219,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.env && this.renderer) this.renderer.releaseEnvironment(this.env)
     this.maps = null
     this.env = null
-    this.fallbackImage = null
+    this.fallback = null
     this.canvas.remove()
   }
 
@@ -262,7 +272,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     const wanted = this.targetMapSize()
     const grow = !this.maps || outgrows(wanted, this.mapSize)
     if (grow && wanted !== this.pendingSize && this.renderer) this.rebuild()
-    else if (!this.renderer && !this.fallbackImage) this.rebuild()
+    else if (!this.renderer && !this.fallback) this.rebuild()
     // Draw synchronously so a resize never shows an empty frame.
     if (this.renderer) this.renderNow()
     else this.paintFallback()
@@ -284,9 +294,11 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       const source = await loadSvgSource(this.options.svg)
       if (token !== this.bakeToken || this.destroyed) return
       if (!this.renderer) {
-        const image = await this.loadFallback(source)
-        if (token !== this.bakeToken || this.destroyed) return
-        this.fallbackImage = image
+        if (!this.fallback?.reusable) {
+          const fallback = await this.loadFallback(source)
+          if (token !== this.bakeToken || this.destroyed) return
+          this.fallback = fallback
+        }
         this.paintFallback()
         return
       }
@@ -351,8 +363,13 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   }
 
   /** Without WebGL2, show the flat artwork. */
-  private async loadFallback(source: string): Promise<HTMLImageElement> {
+  private async loadFallback(source: string): Promise<Fallback> {
     const root = parseSvg(source)
+    // Only immutable inline markup qualifies. After SVG sanitization, CSS
+    // and embedded images can still change independently of the options.
+    const input = this.options.svg
+    const reusable = typeof input === 'string' && input.trimStart().startsWith('<') &&
+      !root.hasAttribute('style') && !root.querySelector('style, [style], image, feImage, animateColor')
     if (!root.hasAttribute('color')) root.setAttribute('color', this.resolved.bake.prepare.color)
     source = new XMLSerializer().serializeToString(root)
     // The finally block revokes this URL on both successful and failed image decoding.
@@ -362,14 +379,14 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       const img = new Image()
       img.src = url
       await img.decode()
-      return img
+      return { image: img, reusable }
     } finally {
       URL.revokeObjectURL(url)
     }
   }
 
   private paintFallback(): void {
-    const img = this.fallbackImage
+    const img = this.fallback?.image
     if (!img || this.destroyed) return
     const { width, height } = this.canvas
     if (width <= 0 || height <= 0) return
