@@ -16,11 +16,12 @@ async function check(name, fn, fallback = false) {
       const get = HTMLCanvasElement.prototype.getContext
       HTMLCanvasElement.prototype.getContext = function(type, ...args) { return type === 'webgl2' ? null : get.call(this, type, ...args) }
     })
-    await page.goto(`${base}/test.html`)
-    await page.waitForFunction(() => window.__ready)
+    // Keep a fresh browser context for each case without rendering the
+    // unrelated edge-case gallery that browser-check exercises separately.
+    await page.goto(`${base}/bugbash.html`)
     await page.evaluate(async (srcBase) => {
       window.srcBase = srcBase
-      window.Badge = Object.values(window.__cases)[0].constructor
+      window.Badge = (await import(srcBase + 'index.ts')).Badgecraft
       window.wait = ms => new Promise(r => setTimeout(r, ms))
       window.nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)))
       window.settle = promise => Promise.race([promise.then(() => 'ready', () => 'rejected'), wait(1500).then(() => 'pending')])
@@ -60,6 +61,137 @@ try {
     window.__svgExecuted = false
     const b = make({ svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image href="data:image/png;base64,broken" onerror="window.__svgExecuted=true"/><circle r="4" cx="5" cy="5"/></svg>' })
     await settle(b.ready); await wait(150); return !window.__svgExecuted
+  })
+  await check('shared live SVG reads preserve each synchronous edit', async () => {
+    const { loadSvgSource } = await import(srcBase + 'svg/load.ts')
+    const markup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+      <text>${'a'.repeat(4096)}</text><!--note--><rect x="2" width="5" height="8"/></svg>`
+    const template = document.createElement('template')
+    template.innerHTML = markup
+    const svg = template.content.firstElementChild
+    const rect = svg.lastElementChild
+    const xml = new XMLSerializer()
+    let calls = 0
+    const serialize = XMLSerializer.prototype.serializeToString
+    XMLSerializer.prototype.serializeToString = function (node) {
+      if (node === svg) calls++
+      return serialize.call(this, node)
+    }
+    await Promise.all(Array.from({ length: 8 }, () => loadSvgSource(svg)))
+    await loadSvgSource(svg)
+    if (calls !== 4) return false // The next microtask must start fresh.
+    const edits = [
+      () => { rect.x.baseVal.value++ },
+      () => { svg.viewBox.baseVal.width++ },
+      () => { rect.removeAttribute('width'); rect.setAttribute('width', '5') },
+      () => { svg.querySelector('text').firstChild.data += '!' },
+      () => { rect.previousSibling.data = 'edited' },
+      () => { rect.style.fill = 'blue' },
+      () => rect.remove(),
+    ]
+    for (const edit of edits) {
+      const before = serialize.call(xml, svg)
+      calls = 0
+      const reads = Array.from({ length: 8 }, () => loadSvgSource(svg))
+      if (calls !== 3) return false
+      edit()
+      // Read before asking the serializer for the expected value. SVG baseVal
+      // writes can be lazy and need not enqueue an attribute mutation.
+      const after = loadSvgSource(svg)
+      const expected = serialize.call(xml, svg)
+      if (expected === before || await after !== expected || (await Promise.all(reads)).some(s => s !== before)) return false
+    }
+    return true
+  })
+  await check('live SVG snapshots skip embedded HTML and tolerate unavailable cloning', async () => {
+    const { loadSvgSource } = await import(srcBase + 'svg/load.ts')
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.append('a'.repeat(4096))
+    const template = document.createElement('template')
+    template.innerHTML = '<span>before</span>'
+    svg.append(template)
+    const xml = new XMLSerializer()
+    const batch = async edit => {
+      const before = xml.serializeToString(svg)
+      const reads = Array.from({ length: 6 }, () => loadSvgSource(svg))
+      edit()
+      const after = await loadSvgSource(svg)
+      return after === xml.serializeToString(svg) && (await Promise.all(reads)).every(s => s === before)
+    }
+    let attempts = 0
+    Document.prototype.importNode = () => { attempts++; throw new Error('unavailable') }
+    if (!await batch(() => { template.content.firstChild.textContent = 'after' }) || attempts) return false
+    template.remove()
+    return await batch(() => svg.setAttribute('fill', 'red')) && attempts === 1
+  })
+  await check('unused enamel edits preserve the lease until the controls affect an inset', async () => {
+    const b = make({ quality: 128, mode: 'embossed' })
+    await b.ready
+    const edit = async (patch, reuse) => {
+      const before = b.maps
+      b.update(patch)
+      while (b.pendingSize) await wait(1)
+      if ((b.maps === before) !== reuse) throw new Error('Unexpected map reuse for ' + JSON.stringify(patch))
+    }
+    const relief = { enamelLevel: .42, enamelDome: .3, domeWidth: .2 }
+    await edit({ relief }, true)
+    await edit({ quality: 160, relief: { ...relief, enamelLevel: .48 } }, false)
+    const svg = art.replace('<rect', '<rect data-relief="inset"')
+    await edit({ svg }, false)
+    await edit({ relief }, false)
+    await edit({ relief: { ...relief, enamelDome: 0 } }, false)
+    await edit({ relief: { ...relief, enamelDome: 0, domeWidth: .12 } }, true)
+    await edit({ relief: { ...relief, domeWidth: .12 } }, false)
+    const fresh = make({ svg, quality: 160, mode: 'embossed', relief: { ...relief, domeWidth: .12 } })
+    await fresh.ready
+    return b.maps.key === fresh.maps.key && b.toDataURL() === fresh.toDataURL()
+  })
+  await check('wire depth edits reuse installed maps and supersede an in-flight bake', async () => {
+    const svg = await (await fetch('/logos/google.svg')).text()
+    const b = make({ svg, quality: 320 })
+    await b.ready
+    const installed = b.maps
+    const height = installed.value.heightScale
+    const edit = async depth => {
+      b.update({ relief: { depth } })
+      while (b.pendingSize) await wait(1)
+    }
+    // Let the out-of-range request start acquiring textures before reversing it.
+    const acquire = b.renderer.acquireBadgeTextures.bind(b.renderer)
+    let started
+    const pending = new Promise(resolve => { started = resolve })
+    b.renderer.acquireBadgeTextures = (...args) => {
+      b.renderer.acquireBadgeTextures = acquire
+      const job = acquire(...args)
+      started({ job })
+      return job
+    }
+    b.update({ relief: { depth: height / 2 } })
+    const { job } = await pending
+    await edit(height)
+    const stale = await job
+    if (b.maps !== installed || stale.entry.refs !== 0) return false
+    await edit(height * 2)
+    if (b.maps !== installed) return false
+    await edit(height / 2)
+    return b.maps !== installed && b.maps.value.heightScale === height / 2
+  })
+  await check('enamel edits recheck page-dependent SVG visibility', async () => {
+    for (const [paint, color] of [['var(--ink)', '#fff'], ['currentColor', 'unset'], ['currentColor', 'inherit']]) {
+      document.body.style.setProperty('--ink', 'transparent')
+      document.body.style.color = 'transparent'
+      const svg = art.replace('currentColor', paint).replace('</svg>', '<circle r="3" fill="#fff"/></svg>')
+      const b = make({ svg, color, mode: 'embossed', quality: 128 })
+      await b.ready
+      const before = b.toDataURL()
+      document.body.style.setProperty('--ink', 'red')
+      document.body.style.color = 'red'
+      b.update({ relief: { enamelLevel: .37 } })
+      while (b.pendingSize) await wait(1)
+      if (before === b.toDataURL()) throw new Error('Stale paint for ' + paint + ' with color ' + color)
+      b.destroy()
+    }
+    return true
   })
   await check('single gradient retains enamel colours in auto mode', async () => {
     const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
@@ -230,6 +362,97 @@ try {
   }
   await check('locked badges do not redraw for the pointer', lockedPointer)
   await check('locked fallback does not redraw for the pointer', lockedPointer, true)
+  await check('locked badges skip shading and pose redraws and apply edits on unlock', async () => {
+    const b = make({ locked: true })
+    await b.ready
+    if (!b.renderer) throw new Error('WebGL required')
+    b.host.scrollIntoView()
+    for (let i = 0; i < 3; i++) await nextFrame()
+    const image = () => b.canvas.toDataURL()
+    const initial = image(), start = b.time
+    const draw = b.ctx.drawImage.bind(b.ctx)
+    let draws = 0
+    b.ctx.drawImage = (...args) => { draws++; draw(...args) }
+    const edits = { metal: 'copper', exposure: 1.7, pose: { yaw: 45 } }
+    b.update(edits)
+    await nextFrame()
+    if (draws || image() !== initial || b.time === start) throw new Error('expected a tick without a draw')
+    b.update({ lockedColor: '#ff0000' })
+    await nextFrame()
+    const red = image()
+    if (draws !== 1 || red === initial) return false
+    b.update({ padding: 0.2 })
+    await nextFrame()
+    if (draws !== 2 || image() === red) return false
+    b.update({ interaction: 'drag' })
+    if (b.canvas.style.cursor === 'grab') return false
+    b.update({ locked: false })
+    await nextFrame()
+    const expected = make({ ...edits, padding: 0.2 })
+    await expected.ready
+    return b.canvas.style.cursor === 'grab' && image() === expected.canvas.toDataURL()
+  })
+  const scrollReentry = async () => {
+    document.body.style.height = '4000px'
+    const b = make({ interaction: 'none', pose: { yaw: 15 } })
+    b.canvas.style.pointerEvents = 'none'
+    await b.ready
+    const scroll = async visible => {
+      scrollTo(0, visible ? 0 : 2000)
+      while (b.visible !== visible) await nextFrame()
+      await nextFrame() // Let the scheduled frame run after intersection delivery.
+    }
+    await scroll(false)
+    const { ctx, canvas } = b
+    const draw = ctx.drawImage.bind(ctx)
+    let draws = 0
+    ctx.drawImage = (...args) => { draws++; draw(...args) }
+    const painted = () => ctx.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3] > 0
+    await scroll(true)
+    if (draws || !painted()) throw new Error('clean re-entry should reuse the first paint')
+
+    await scroll(false)
+    b.update({ padding: 0.25 })
+    await nextFrame()
+    if (!draws || !painted()) throw new Error('missed offscreen update')
+    const width = canvas.width
+    b.host.style.width = '120px'
+    while (canvas.width === width) await nextFrame()
+    if (!painted()) throw new Error('blank after resize')
+    draws = 0
+    await scroll(true)
+    if (draws) throw new Error('repainted a completed resize')
+
+    await scroll(false)
+    canvas.width = canvas.width
+    if (painted()) throw new Error('expected canvas reset')
+    await scroll(true)
+    if (!painted()) throw new Error('missed canvas reset')
+    await scroll(false)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    canvas.dispatchEvent(new Event('contextrestored'))
+    await nextFrame()
+    if (!painted()) throw new Error('missed offscreen 2D context restoration')
+    await scroll(true)
+
+    if (b.renderer) {
+      await scroll(false)
+      b.renderFrame({ yaw: 80 })
+      const sample = canvas.toDataURL()
+      await scroll(true)
+      if (canvas.toDataURL() === sample || !painted()) throw new Error('absolute sample persisted')
+      await scroll(false)
+      b.update({ idle: 'float' })
+      await nextFrame()
+      await scroll(true)
+      const yaw = b.yaw.x
+      await nextFrame()
+      if (b.yaw.x === yaw) throw new Error('motion did not resume')
+    }
+    return true
+  }
+  await check('scrolling reuses only current badge pixels and resumes motion', scrollReentry)
+  await check('scrolling reuses only current fallback pixels', scrollReentry, true)
   await check('unlocking lets the pointer tilt again and locking returns the badge to flat', async () => {
     const b = make({ locked: true }); await b.ready; b.host.scrollIntoView()
     const { left, top } = b.canvas.getBoundingClientRect()
@@ -293,6 +516,72 @@ try {
     const p = b.canvas.getContext('2d').getImageData(50,50,1,1).data
     return p[2] > 200 && p[0] < 10
   }, true)
+  await check('only adjacent identical scheduled draws share a WebGL pass', async () => {
+    const { schedule } = await import(srcBase + 'scheduler.ts')
+    const badges = Array.from({ length: 5 }, () => make({ interaction: 'none' }))
+    // Match test.html so shrinking the shared surface can't split the first run.
+    for (const b of badges) b.host.style.width = b.host.style.height = '150px'
+    await Promise.all(badges.map(b => b.ready))
+    await nextFrame()
+    const gl = badges[0].renderer.gl
+    const clear = gl.clear.bind(gl)
+    let passes = 0
+    gl.clear = mask => { passes++; clear(mask) }
+    // Chrome can change 2D downsampling after getImageData. Give independent
+    // draws matching readback histories, including the first read on each canvas.
+    const controls = badges.map(b => b.canvas.cloneNode().getContext('2d'))
+    const read = ctx => ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height).data
+    const split = 2
+    let tick = 0
+    const checkFrame = async (expected, change, interrupt) => {
+      const before = gl.canvas.width
+      tick++
+      passes = 0
+      for (const b of badges) {
+        // A skipped copy must fail even when the previous frame looked identical.
+        b.ctx.clearRect(0, 0, b.canvas.width, b.canvas.height)
+        b.invalidate()
+        if (b === badges[split - 1] && interrupt) schedule({ frame() { interrupt(b); return false } })
+      }
+      change?.(badges[2])
+      await new Promise(requestAnimationFrame)
+      if (passes !== expected) throw new Error(`expected ${expected} passes, got ${passes}`)
+      const after = gl.canvas.width
+      for (const [index, b] of badges.entries()) {
+        // Reproduce the same backing size on both sides of a mid-tick resize.
+        const width = index < split ? before : after
+        if (gl.canvas.width !== width) gl.canvas.width = width
+        const target = b.ctx
+        const scheduled = read(target)
+        // Independently draw the exact current motion state, including shine.
+        const control = controls[index]
+        control.clearRect(0, 0, b.canvas.width, b.canvas.height)
+        b.ctx = control
+        try { b.renderNow() } finally { b.ctx = target }
+        const direct = read(control)
+        if (!direct.some(x => x)) throw new Error(`blank direct draw at tick ${tick}, badge ${index}`)
+        if (scheduled.length !== direct.length) throw new Error('canvas size mismatch')
+        const byte = scheduled.findIndex((x, i) => x !== direct[i])
+        if (byte !== -1) throw new Error(`RGBA mismatch at tick ${tick}, badge ${index}, byte ${byte}: ${scheduled[byte]} vs ${direct[byte]}`)
+      }
+      if (passes !== expected + badges.length) throw new Error('direct draw reused a pass')
+    }
+    await checkFrame(1)
+    await checkFrame(1)
+    await checkFrame(3, b => b.update({ metal: 'copper' }))
+    await checkFrame(1, b => b.update({ metal: 'gold' }))
+    // Even a direct draw of the same pose must break the scheduled sequence.
+    await checkFrame(3, null, b => b.renderFrame(b.resolved.render.pose))
+    await checkFrame(3, null, b => b.toDataURL())
+    await checkFrame(2, null, b => { b.renderer.canvas.width += 128 })
+    // An unavailable drawing buffer must disable sharing until it recovers.
+    Object.defineProperty(gl, 'drawingBufferWidth', { configurable: true, value: 0 })
+    await checkFrame(badges.length)
+    delete gl.drawingBufferWidth
+    await checkFrame(1)
+    await checkFrame(3, b => b.glint())
+    return gl.getError() === gl.NO_ERROR
+  })
   await check('context restore rebuilds textures', async () => {
     const b = make(); await b.ready
     const renderer = b.renderer
@@ -305,6 +594,59 @@ try {
     while ((!b.maps || !b.env || b.maps.value.generation !== renderer.generation) && performance.now() < deadline) await wait(25)
     b.toDataURL()
     return !!b.maps && !!b.env && b.maps.value.generation === renderer.generation && renderer.gl.getError() === renderer.gl.NO_ERROR
+  })
+  await check('small badges release the large canvas without losing image quality', async () => {
+    const options = { interaction: 'none', pose: { pitch: -12, yaw: 25 } }
+    const small = make(options); await small.ready
+    const canvas = small.renderer.canvas
+    // Read through a separate canvas so repeated readbacks don't switch the
+    // badge's own 2D drawing backend halfway through the comparison.
+    const snapshot = document.createElement('canvas')
+    snapshot.width = small.canvas.width
+    snapshot.height = small.canvas.height
+    const ctx = snapshot.getContext('2d', { willReadFrequently: true })
+    const redraw = () => {
+      small.renderNow()
+      ctx.globalCompositeOperation = 'copy'
+      ctx.drawImage(small.canvas, 0, 0)
+      return ctx.getImageData(0, 0, snapshot.width, snapshot.height).data
+    }
+    const before = redraw()
+    const { pixelError, pixelRegression } = await import(srcBase + '../scripts/lib/pixel-error.mjs')
+    const differences = []
+    const start = canvas.width
+    const large = make({ ...options, quality: 64 })
+    large.host.style.width = large.host.style.height = '520px'; await large.ready
+    const deadline = performance.now() + 5000
+    while (large.canvas.width < 520 && performance.now() < deadline) await wait(25)
+    large.renderNow()
+    const grown = canvas.width
+    if (!large.ctx.getImageData(0, 0, large.canvas.width, large.canvas.height).data.some(value => value > 0)) return 'large badge is blank'
+    large.destroy()
+    for (let i = 0; i < 10; i++) differences.push(pixelError(redraw(), before))
+    const shrunk = canvas.width
+    const ext = small.renderer.gl.getExtension('WEBGL_lose_context')
+    const restored = new Promise(resolve => canvas.addEventListener('webglcontextrestored', resolve, {once:true}))
+    ext.loseContext(); await wait(100); ext.restoreContext(); await restored
+    while ((!small.maps || !small.env) && performance.now() < deadline + 5000) await wait(25)
+    if (!small.maps || !small.env) return 'context did not recover'
+    differences.push(pixelError(redraw(), before))
+    const mismatch = differences.find(pixelRegression)
+    return (before.some(value => value > 0) && start < 1024 && grown >= 1040 && shrunk <= start && !mismatch) ||
+      JSON.stringify({ start, grown, shrunk, mismatch })
+  })
+  await check('image changes invalidate immediately and equivalent images keep the current load', async () => {
+    const url = '/env/studio.hdr'
+    const b = make({ environment: url })
+    await b.ready
+    const token = b.envToken
+    b.update({ environment: { url, intensity: 1 } })
+    if (b.dirty || b.envToken !== token) return false
+    b.update({ environment: { url, intensity: 2 } })
+    if (!b.dirty || b.envToken !== token + 1) return false
+    b.toDataURL()
+    b.update({ environment: { url: url + '?other', intensity: 2 } })
+    return b.dirty && b.envToken === token + 2
   })
   await check('context restore during environment download', async () => {
     const fetchOriginal = window.fetch
@@ -355,6 +697,46 @@ try {
     const host = document.createElement('div')
     const b = new Badge(host, {svg:art}); document.body.append(host)
     return await settle(b.ready) === 'ready' && host.getAttribute('role') === 'img'
+  })
+  await check('fixed grid items mount without a geometry read and still resize', async () => {
+    const grid = document.createElement('div')
+    grid.style.display = 'grid'
+    const host = document.createElement('div')
+    host.style.cssText = 'display:inline-block;width:48px;height:48px'
+    grid.append(host)
+    document.body.append(grid)
+    let reads = 0
+    const rects = host.getClientRects.bind(host)
+    host.getClientRects = () => { reads++; return rects() }
+    const b = new Badge(host, { svg: art })
+    if (host.computedStyleMap && reads) return false
+    if (await settle(b.ready) !== 'ready' || b.canvas.width !== 48 || b.canvas.height !== 48) return false
+    host.style.width = '64px'
+    await nextFrame()
+    return b.canvas.width === 64 && b.canvas.height === 48
+  })
+  await check('host sizing honors inline layout, zero height and stylesheet overrides synchronously', async () => {
+    const style = document.createElement('style')
+    style.textContent = '.auto-height { height:auto !important } .collapsed { max-height:0 }'
+    document.head.append(style)
+    const mount = (display, height, className = '') => {
+      const host = document.createElement('span')
+      host.style.cssText = `display:${display};width:48px;height:${height}`
+      host.className = className
+      document.body.append(host)
+      return new Badge(host, { svg: art })
+    }
+    const inline = mount('inline', '48px')
+    const zero = mount('inline-block', '0px')
+    const overridden = mount('inline-block', '48px', 'auto-height')
+    const collapsed = mount('inline-block', '48px', 'collapsed')
+    if (inline.host.style.display !== 'inline-block' || !zero.host.style.aspectRatio ||
+        !collapsed.host.style.aspectRatio || !overridden.host.style.aspectRatio || overridden.host.clientHeight !== 48) return false
+    const fixed = mount('inline-block', '48px')
+    fixed.host.className = 'auto-height'
+    await Promise.resolve()
+    fixed.host.className = ''
+    return !fixed.host.style.aspectRatio
   })
   await check('destroy suppresses late network rejection', async () => {
     const fetchOriginal = window.fetch
@@ -427,6 +809,120 @@ try {
     const el = document.createElement('badge-craft'); el.setAttribute('src',art); document.body.append(el); await el.ready
     el.removeAttribute('src'); await wait(20); return !el.shadowRoot.querySelector('canvas')
   })
+  await check('host updates reuse the serialized inline SVG', async () => {
+    await import(srcBase + 'element/index.ts')
+    const el = document.createElement('badge-craft')
+    el.innerHTML = art.replace('<rect', '<title>A&nbsp;&amp;B</title><rect')
+    const svg = el.querySelector('svg')
+    document.body.append(el)
+    await el.ready
+    el.setAttribute('exposure', '1.1')
+    const serialize = XMLSerializer.prototype.serializeToString
+    let calls = 0
+    XMLSerializer.prototype.serializeToString = function(node) {
+      if (node === svg) calls++
+      return serialize.call(this, node)
+    }
+    try {
+      el.setAttribute('exposure', '1.2')
+      el.options = { metal: 'silver' }
+      return calls === 0 && el.badge.options.svg === serialize.call(new XMLSerializer(), svg)
+    } finally {
+      XMLSerializer.prototype.serializeToString = serialize
+    }
+  })
+  await check('host updates pick up SVG property edits without mutation records', async () => {
+    await import(srcBase + 'element/index.ts')
+    for (const template of [false, true]) {
+      const el = document.createElement('badge-craft')
+      el.innerHTML = template ? `<template>${art}</template>` : art
+      document.body.append(el)
+      await el.ready
+      const svg = (el.querySelector('template')?.content ?? el).querySelector('svg')
+      const rect = svg.querySelector('rect')
+      const edits = [
+        () => rect.x.baseVal.value = 2,
+        () => svg.viewBox.baseVal.width = 24,
+        () => rect.className.baseVal = 'edited',
+        () => rect.width.baseVal.value = 16,
+        () => rect.transform.baseVal.appendItem(svg.createSVGTransform()),
+      ]
+      for (const [i, edit] of edits.entries()) {
+        el.options = {} // Warm the cache for the current markup before each edit.
+        edit()
+        if (i % 2) el.options = { exposure: 1.1 }
+        else el.setAttribute('exposure', String(1 + i / 10))
+        if (el.badge.options.svg !== new XMLSerializer().serializeToString(svg)) {
+          throw new Error(`Stale SVG after ${edit} (template=${template})`)
+        }
+      }
+      el.remove()
+    }
+    return true
+  })
+  await check('custom element keeps inline and template SVG current across updates and reconnects', async () => {
+    await import(srcBase + 'element/index.ts')
+    for (const source of ['inline', 'template']) {
+      const el = document.createElement('badge-craft')
+      const markup = art.replace('<rect', '<title>First</title><rect')
+      el.innerHTML = source === 'template' ? `<template>${markup}</template>` : markup
+      const svg = () => (el.querySelector('template')?.content ?? el).querySelector('svg')
+      const checkSvg = (step, expected = new XMLSerializer().serializeToString(svg())) => {
+        if (el.badge?.options.svg !== expected) throw new Error(`${source} SVG mismatch after ${step}`)
+      }
+      document.body.append(el)
+      await el.ready
+
+      // isEqualNode ignores attribute order. Pending records must still invalidate the XML.
+      el.options = {}
+      const rect = svg().querySelector('rect')
+      rect.removeAttribute('width')
+      rect.setAttribute('width', '20')
+      el.setAttribute('exposure', '1.1')
+      checkSvg('attribute reordering')
+      svg().querySelector('rect').setAttribute('fill', 'red')
+      el.setAttribute('exposure', '1.2')
+      checkSvg('same-turn attribute update')
+      svg().querySelector('title').firstChild.data = 'Second'
+      el.options = { exposure: 1.1 }
+      checkSvg('same-turn options update')
+      el.firstElementChild.replaceWith(el.firstElementChild.cloneNode(true))
+      svg().setAttribute('id', 'replacement')
+      el.removeAttribute('exposure')
+      checkSvg('replacement')
+      svg().setAttribute('id', 'observed')
+      await Promise.resolve()
+      checkSvg('editing the replacement')
+
+      el.options = { svg: art }
+      svg().setAttribute('id', 'overridden')
+      await Promise.resolve()
+      checkSvg('options override', art)
+      el.options = {}
+      checkSvg('clearing options')
+      el.setAttribute('src', art)
+      checkSvg('src override', art)
+      svg().setAttribute('id', 'under-src')
+      el.removeAttribute('src')
+      checkSvg('removing src')
+
+      el.remove()
+      svg().setAttribute('id', 'moved')
+      document.body.append(el)
+      checkSvg('same-turn move')
+      el.remove()
+      await Promise.resolve()
+      if (el.badge) return false
+      svg().setAttribute('id', 'reattached')
+      document.body.append(el)
+      checkSvg('reattachment')
+      svg().remove()
+      await Promise.resolve()
+      if (el.badge || el.shadowRoot.querySelector('canvas')) return false
+      el.remove()
+    }
+    return true
+  })
   await check('same-turn reconnect applies detached edits without replacing the canvas', async () => {
     await import(srcBase + 'element/index.ts')
     const el = document.createElement('badge-craft')
@@ -479,18 +975,20 @@ try {
     b.canvas.dispatchEvent(new PointerEvent('lostpointercapture',{pointerId:99}))
     return b.drag === null && !b.coasting && b.yaw.v === 0
   })
-  await check('custom element preserves explicit labels and clears generated labels', async () => {
+  await check('custom element updates and clears generated labels but preserves explicit labels', async () => {
     await import(srcBase + 'element/index.ts')
-    const el = document.createElement('badge-craft'); el.options = {svg:art}; el.setAttribute('alt','First'); document.body.append(el); await el.ready
-    el.removeAttribute('alt'); await wait(30)
-    const removed = !el.hasAttribute('aria-label')
-    el.setAttribute('aria-label','Explicit'); el.setAttribute('alt','Second'); await wait(30)
-    return removed && el.getAttribute('aria-label') === 'Explicit'
-  })
-  await check('custom element alt changes update accessible name', async () => {
-    await import(srcBase + 'element/index.ts')
-    const el = document.createElement('badge-craft'); el.options = {svg: art}; el.setAttribute('alt','First'); document.body.append(el); await el.ready
-    el.setAttribute('alt','Second'); await wait(30); return el.getAttribute('aria-label') === 'Second'
+    const el = document.createElement('badge-craft')
+    el.options = {svg: art}
+    el.setAttribute('alt', 'First')
+    document.body.append(el)
+    await el.ready
+    el.setAttribute('alt', 'Second')
+    if (el.getAttribute('aria-label') !== 'Second') return false
+    el.removeAttribute('alt')
+    if (el.hasAttribute('aria-label')) return false
+    el.setAttribute('aria-label', 'Explicit')
+    el.setAttribute('alt', 'Third')
+    return el.getAttribute('aria-label') === 'Explicit'
   })
 } finally { await browser?.close(); await server.close() }
 process.exitCode = failures ? 1 : 0

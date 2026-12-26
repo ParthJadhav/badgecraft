@@ -23,24 +23,3 @@ export function recipeArtwork(sampleId: string): ArtworkId {
   const url = samples.find((sample) => sample.id === sampleId)?.options.svg
   return artworks.find((artwork) => artwork.url === url)?.id ?? 'google'
 }
-
-let library: Promise<ArtworkLibrary> | undefined
-
-/**
- * Every sample is tiny (about 5 KB together), so the Studio fetches them once
- * up front and then switches artwork synchronously. A failed file is left out
- * rather than failing the page: imported artwork still works.
- */
-export function loadArtworkLibrary(): Promise<ArtworkLibrary> {
-  library ??= Promise.all(
-    artworks.map(async ({ id, url }) => {
-      try {
-        const response = await fetch(url)
-        return response.ok ? ([id, await response.text()] as const) : null
-      } catch {
-        return null
-      }
-    }),
-  ).then((entries) => Object.fromEntries(entries.filter((entry) => entry !== null)))
-  return library
-}

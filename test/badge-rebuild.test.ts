@@ -25,7 +25,7 @@ vi.mock('../src/render/renderer', () => {
   return { Renderer: { shared: () => renderer } }
 })
 vi.mock('../src/pipeline', () => ({
-  reliefMaps: (source: string, settings: { params: { depth: number } }, size: number) => ({ key: `${source}:${settings.params.depth}:${size}` }),
+  reliefMaps: (source: string, settings: { params: { depth: number } }, size: number) => ({ matchesInstalled: () => false, key: `${source}:${settings.params.depth}:${size}` }),
 }))
 vi.mock('../src/svg/load', () => ({ loadSvgSource: vi.fn(async (source: string) => source) }))
 vi.mock('../src/scheduler', () => ({ schedule: (badge: Badgecraft) => badge.frame(1 / 60), unschedule: () => {} }))
