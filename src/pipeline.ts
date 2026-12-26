@@ -9,12 +9,23 @@ import { hashString, stableStringify } from './util'
 const RASTER_KEEP_MS = 1000
 const RASTER_KEEP_SIZE = 512
 
-// Keep one set of four RGBA images (at most 4 MiB) through a slider drag.
-// Text metrics and stylesheets can depend on fonts or media queries outside the key.
-const pageDependent = /<(?:[\w.-]+:)?(?:text|style)\b/i
-let recent: { key: string; images: Promise<Uint8ClampedArray[]>; expiry?: ReturnType<typeof setTimeout> } | undefined
+// Shadow DOM still inherits custom properties. Relative lengths can also affect
+// the measured viewBox. Skip escaped markup that can hide these dependencies.
+const pageDependent = /[&\\]|<(?:[^\s<>:]+:)?(?:text|style)\b|(?:var|env|light-dark)\(/i
+const relativeLength = /\d(?:r?(?:em|ex|ch|lh|cap|ic)|[sld]?v(?:[whib]|min|max)|cq(?:[whib]|min|max))\b/i
 
-async function rasterizePasses(source: string, prepare: PrepareOptions, size: number): Promise<Uint8ClampedArray[]> {
+// One set of four RGBA images (at most 4 MiB) through a slider drag.
+interface RasterEntry {
+  key: string
+  images: Promise<Uint8ClampedArray[]>
+  pending: number
+  expiresAt: number
+  timer?: ReturnType<typeof setTimeout>
+}
+
+let recent: RasterEntry | undefined
+
+function rasterizePasses(source: string, prepare: PrepareOptions, size: number) {
   const prepared = prepareSvg(source, prepare, size)
   return Promise.all([
     rasterizeSvg(prepared.roles, size, '#000'),
@@ -26,26 +37,32 @@ async function rasterizePasses(source: string, prepare: PrepareOptions, size: nu
 
 /** SVG → relief maps. Runs the DOM work here and the heavy lifting in a worker. */
 async function bakeSvg(source: string, { prepare, params }: BakeSettings, size: number, sourceKey: string): Promise<BakeOutput> {
-  const bake = ([roles, slotsA, slotsB, albedo]: Uint8ClampedArray[]) =>
-    bakeAsync({ size, roles, slotsA, slotsB, albedo, params })
-  if (size > RASTER_KEEP_SIZE || pageDependent.test(source)) {
-    return bake(await rasterizePasses(source, prepare, size))
+  if (size > RASTER_KEEP_SIZE || pageDependent.test(source) || relativeLength.test(source) || pageDependent.test(prepare.color)) {
+    const [roles, slotsA, slotsB, albedo] = await rasterizePasses(source, prepare, size)
+    return bakeAsync({ size, roles, slotsA, slotsB, albedo, params })
   }
 
   const key = `${sourceKey}:${stableStringify(prepare)}:${size}`
-  clearTimeout(recent?.expiry)
-  if (recent?.key !== key) recent = { key, images: rasterizePasses(source, prepare, size) }
+  // A background tab may not have run the eviction timer yet.
+  if (recent && (recent.key !== key || (!recent.pending && Date.now() >= recent.expiresAt))) {
+    clearTimeout(recent.timer)
+    recent = undefined
+  }
+  recent ??= { key, images: rasterizePasses(source, prepare, size), pending: 0, expiresAt: 0 }
   const entry = recent
+  clearTimeout(entry.timer)
+  entry.pending++
   try {
-    return await bake(await entry.images)
+    const [roles, slotsA, slotsB, albedo] = await entry.images
+    return await bakeAsync({ size, roles, slotsA, slotsB, albedo, params })
   } catch (error) {
     if (recent === entry) recent = undefined
     throw error
   } finally {
-    // An older bake may finish after a newer artwork has taken its place.
-    if (recent === entry) {
-      clearTimeout(entry.expiry)
-      entry.expiry = setTimeout(() => { recent = undefined }, RASTER_KEEP_MS)
+    // A faster bake must not start the idle period for a slower sibling.
+    if (--entry.pending === 0 && recent === entry) {
+      entry.expiresAt = Date.now() + RASTER_KEEP_MS
+      entry.timer = setTimeout(() => { recent = undefined }, RASTER_KEEP_MS)
     }
   }
 }

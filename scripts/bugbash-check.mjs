@@ -85,6 +85,19 @@ try {
     window.Worker = Worker
     return true
   })
+  await check('a relief edit rechecks inherited SVG custom properties', async () => {
+    const { resolveOptions } = await import(srcBase + 'options.ts')
+    const svg = '<svg viewBox="0 0 20 20"><rect style="opacity:var(--badge-alpha,1)" width="10" height="12"/><circle cx="17" cy="16" r="2"/></svg>'
+    const coverage = async (depth, module) => {
+      const { reliefMaps } = await import(`${srcBase}pipeline.ts?${module}`)
+      const maps = await reliefMaps(svg, resolveOptions({ svg, relief: { depth } }).bake, 128).bake()
+      return maps.coverage
+    }
+    const before = await coverage(.05, 'shared')
+    document.body.style.setProperty('--badge-alpha', '0')
+    const edited = await coverage(.06, 'shared')
+    return edited !== before && edited === await coverage(.06, 'fresh')
+  })
   await check('single gradient retains enamel colours in auto mode', async () => {
     const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
     const svg = '<svg viewBox="0 0 10 10"><defs><linearGradient id="a"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="10" height="10" fill="url(#a)"/></svg>'

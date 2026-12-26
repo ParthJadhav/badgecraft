@@ -75,7 +75,11 @@ it('does not keep rasters above 512 px', async () => {
   expect(prepareSvg.mock.calls.map(([, , size]) => size)).toEqual([512, 513, 513])
 })
 
-it.each(['<text>Badge</text>', '<style>path {fill: blue}</style>', '<svg:text/>'])('rechecks page-dependent artwork with %s', async (element) => {
+it.each([
+  '<text>Badge</text>', '<style>path {fill: blue}</style>', '<svg:text/>',
+  '<path fill="var(--paint)"/>', '<rect width="1rem"/>', '<rect height="2dvh"/>',
+  '<rect width="1vw"/>', '<rect style="opacity:var(--alpha)"/>',
+])('rechecks page-dependent artwork with %s', async (element) => {
   const bake = await pipeline()
   const svg = `<svg>${element}</svg>`
   await bake({ svg })
@@ -138,4 +142,46 @@ it('ignores a late failure after different artwork has replaced the entry', asyn
   await expect(first).rejects.toThrow('failed to decode')
   await bake({ svg, relief: { depth: 0.1 } })
   expect(prepareSvg).toHaveBeenCalledTimes(2)
+})
+
+it('rechecks a CSS variable in the configured artwork color', async () => {
+  const bake = await pipeline()
+  const color = 'var(--badge-color)'
+  await bake({ color })
+  await bake({ color, rim: 0.1 })
+  expect(prepareSvg).toHaveBeenCalledTimes(2)
+})
+
+it('expires on access even if a background tab has delayed the timer', async () => {
+  const bake = await pipeline()
+  await bake()
+  vi.setSystemTime(Date.now() + 1001)
+  await bake({ rim: 0.1 })
+  expect(prepareSvg).toHaveBeenCalledTimes(2)
+})
+
+it('keeps shared rasters until the last concurrent bake finishes', async () => {
+  const bake = await pipeline()
+  let finish!: () => void
+  bakeAsync.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ surface: [], albedo: [], weights: [] }) }))
+  const slow = bake()
+  await bake({ rim: 0.1 })
+  await vi.advanceTimersByTimeAsync(1001)
+  await bake({ rim: 0.2 })
+  finish()
+  await slow
+  expect(prepareSvg).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(1000)
+  await bake({ rim: 0.3 })
+  expect(prepareSvg).toHaveBeenCalledTimes(2)
+})
+
+it('retries a failed shared raster once for all waiting bakes', async () => {
+  const bake = await pipeline()
+  rasterizeSvg.mockRejectedValueOnce(new Error('decode failed'))
+  const pair = () => Promise.allSettled([bake(), bake({ rim: 0.1 })])
+  expect((await pair()).map(r => r.status)).toEqual(['rejected', 'rejected'])
+  expect((await pair()).map(r => r.status)).toEqual(['fulfilled', 'fulfilled'])
+  expect(prepareSvg).toHaveBeenCalledTimes(2)
+  expect(rasterizeSvg).toHaveBeenCalledTimes(8)
 })
