@@ -293,6 +293,45 @@ try {
     const p = b.canvas.getContext('2d').getImageData(50,50,1,1).data
     return p[2] > 200 && p[0] < 10
   }, true)
+  await check('only adjacent identical scheduled draws share a WebGL pass', async () => {
+    const { schedule } = await import(srcBase + 'scheduler.ts')
+    const badges = Array.from({ length: 5 }, () => make({ interaction: 'none' }))
+    await Promise.all(badges.map(b => b.ready))
+    await nextFrame()
+    const gl = badges[0].renderer.gl
+    const clear = gl.clear.bind(gl)
+    let passes = 0
+    gl.clear = mask => { passes++; clear(mask) }
+    const read = b => b.ctx.getImageData(0, 0, b.canvas.width, b.canvas.height).data
+    const checkFrame = async (expected, change, interrupt) => {
+      passes = 0
+      for (const b of badges) {
+        b.invalidate()
+        if (b === badges[1] && interrupt) schedule({ frame() { interrupt(b); return false } })
+      }
+      change?.(badges[2])
+      await new Promise(requestAnimationFrame)
+      if (passes !== expected) throw new Error(`expected ${expected} passes, got ${passes}`)
+      for (const b of badges) {
+        const scheduled = read(b)
+        // Independently draw the exact current motion state, including shine.
+        b.renderNow()
+        const direct = read(b)
+        if (!direct.some(x => x) || scheduled.some((x, i) => x !== direct[i])) throw new Error('RGBA mismatch')
+      }
+      if (passes !== expected + badges.length) throw new Error('direct draw reused a pass')
+    }
+    await checkFrame(1)
+    await checkFrame(1)
+    await checkFrame(3, b => b.update({ metal: 'copper' }))
+    await checkFrame(1, b => b.update({ metal: 'gold' }))
+    // Even a direct draw of the same pose must break the scheduled sequence.
+    await checkFrame(3, null, b => b.renderFrame(b.resolved.render.pose))
+    await checkFrame(3, null, b => b.toDataURL())
+    await checkFrame(2, null, b => { b.renderer.canvas.width += 128 })
+    await checkFrame(3, b => b.glint())
+    return gl.getError() === gl.NO_ERROR
+  })
   await check('context restore rebuilds textures', async () => {
     const b = make(); await b.ready
     const renderer = b.renderer
