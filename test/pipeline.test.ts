@@ -79,12 +79,24 @@ it.each([
   '<text>Badge</text>', '<style>path {fill: blue}</style>', '<svg:text/>',
   '<path fill="var(--paint)"/>', '<rect width="1rem"/>', '<rect height="2dvh"/>',
   '<rect width="1vw"/>', '<rect style="opacity:var(--alpha)"/>',
+  '<rect style="fill:--badge-ink()"/>', '<path fill="--色()"/>',
+  '<rect style="fill:if(style(--hidden: 1): transparent; else: red)"/>',
+  '<rect style="opacity:IF(media(width > 500px): 0; else: 1)"/>',
+  '<rect style="fill:attr(data-ink, red)"/>',
 ])('rechecks page-dependent artwork with %s', async (element) => {
   const bake = await pipeline()
   const svg = `<svg>${element}</svg>`
   await bake({ svg })
   await bake({ svg, relief: { depth: 0.1 } })
   expect(prepareSvg).toHaveBeenCalledTimes(2)
+})
+
+it('keeps raster reuse for comments and double hyphens in IDs', async () => {
+  const bake = await pipeline()
+  const svg = '<svg><!-- Exported (1.0) --><path id="--mark" fill="url(#badge--ink)"/></svg>'
+  await bake({ svg })
+  await bake({ svg, rim: 0.1 })
+  expect(rasterizeSvg).toHaveBeenCalledTimes(4)
 })
 
 it('does not extend a small entry while baking large artwork', async () => {

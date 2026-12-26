@@ -98,6 +98,25 @@ try {
     const edited = await coverage(.06, 'shared')
     return edited !== before && edited === await coverage(.06, 'fresh')
   })
+  await check('a relief edit rechecks inline CSS functions that read page styles', async () => {
+    const { resolveOptions } = await import(srcBase + 'options.ts')
+    const { reliefMaps } = await import(srcBase + 'pipeline.ts')
+    const style = document.createElement('style')
+    style.textContent = '@function --badge-ink() returns <color> { result: var(--ink); }'
+    document.head.append(style)
+    for (const fill of ['--badge-ink()', 'if(style(--hidden: 1): transparent; else: red)']) {
+      if (!CSS.supports('fill', fill)) continue
+      const svg = `<svg viewBox="0 0 20 20"><rect width="12" height="12" style="fill:${fill}"/></svg>`
+      const bake = depth => reliefMaps(svg, resolveOptions({ svg, relief: { depth } }).bake, 128).bake()
+      document.body.style.setProperty('--ink', 'red')
+      document.body.style.setProperty('--hidden', '0')
+      if ((await bake(.05)).coverage === 0) return false
+      document.body.style.setProperty('--ink', 'transparent')
+      document.body.style.setProperty('--hidden', '1')
+      if ((await bake(.06)).coverage !== 0) return false
+    }
+    return true
+  })
   await check('a relief edit rechecks configured colors inherited from the page', async () => {
     const { resolveOptions } = await import(srcBase + 'options.ts')
     const svg = '<svg viewBox="0 0 20 20"><rect width="12" height="12" fill="currentColor"/></svg>'
