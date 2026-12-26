@@ -47,6 +47,7 @@ beforeAll(async () => {
   vi.stubGlobal('document', { createElement: () => ({ setAttribute: () => {} }) })
   vi.stubGlobal('MutationObserver', class {
     observe() {}
+    takeRecords() { return [] }
     disconnect() {}
   })
   vi.stubGlobal('customElements', {
