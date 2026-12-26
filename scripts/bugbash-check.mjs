@@ -16,11 +16,12 @@ async function check(name, fn, fallback = false) {
       const get = HTMLCanvasElement.prototype.getContext
       HTMLCanvasElement.prototype.getContext = function(type, ...args) { return type === 'webgl2' ? null : get.call(this, type, ...args) }
     })
-    await page.goto(`${base}/test.html`)
-    await page.waitForFunction(() => window.__ready)
+    // Keep a fresh browser context for each case without rendering the
+    // unrelated edge-case gallery that browser-check exercises separately.
+    await page.goto(`${base}/bugbash.html`)
     await page.evaluate(async (srcBase) => {
       window.srcBase = srcBase
-      window.Badge = Object.values(window.__cases)[0].constructor
+      window.Badge = (await import(srcBase + 'index.ts')).Badgecraft
       window.wait = ms => new Promise(r => setTimeout(r, ms))
       window.nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)))
       window.settle = promise => Promise.race([promise.then(() => 'ready', () => 'rejected'), wait(1500).then(() => 'pending')])
@@ -430,18 +431,20 @@ try {
     b.canvas.dispatchEvent(new PointerEvent('lostpointercapture',{pointerId:99}))
     return b.drag === null && !b.coasting && b.yaw.v === 0
   })
-  await check('custom element preserves explicit labels and clears generated labels', async () => {
+  await check('custom element updates and clears generated labels but preserves explicit labels', async () => {
     await import(srcBase + 'element/index.ts')
-    const el = document.createElement('badge-craft'); el.options = {svg:art}; el.setAttribute('alt','First'); document.body.append(el); await el.ready
-    el.removeAttribute('alt'); await wait(30)
-    const removed = !el.hasAttribute('aria-label')
-    el.setAttribute('aria-label','Explicit'); el.setAttribute('alt','Second'); await wait(30)
-    return removed && el.getAttribute('aria-label') === 'Explicit'
-  })
-  await check('custom element alt changes update accessible name', async () => {
-    await import(srcBase + 'element/index.ts')
-    const el = document.createElement('badge-craft'); el.options = {svg: art}; el.setAttribute('alt','First'); document.body.append(el); await el.ready
-    el.setAttribute('alt','Second'); await wait(30); return el.getAttribute('aria-label') === 'Second'
+    const el = document.createElement('badge-craft')
+    el.options = {svg: art}
+    el.setAttribute('alt', 'First')
+    document.body.append(el)
+    await el.ready
+    el.setAttribute('alt', 'Second')
+    if (el.getAttribute('aria-label') !== 'Second') return false
+    el.removeAttribute('alt')
+    if (el.hasAttribute('aria-label')) return false
+    el.setAttribute('aria-label', 'Explicit')
+    el.setAttribute('alt', 'Third')
+    return el.getAttribute('aria-label') === 'Explicit'
   })
 } finally { await browser?.close(); await server.close() }
 process.exitCode = failures ? 1 : 0

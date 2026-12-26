@@ -91,11 +91,10 @@ try {
   check('glass tint, transmission and frosting reach generated code', ['"preset": "glass"', '"color": "#3182ed"', '"transmission": 0.7', '"roughness": 0.42'].every(value => glassCode.includes(value)))
   await page.keyboard.press('Escape')
   // One click turns any artwork into a thick glass body, and undoes in one step.
-  const wires = await page.locator('.stage canvas').screenshot()
+  const wires = await page.locator('.stage canvas').evaluate(canvas => canvas.toDataURL())
   await page.getByRole('button', { name: /^Solid glass/ }).click()
   check('solid glass tints single-ink artwork', await radio(page, 'metal', 'glass').isChecked() && await radio(page, 'mode', 'embossed').isChecked() && !(await page.locator('[name=metalTint]').locator('..').getByText('SVG', { exact: true }).isVisible()) && await page.locator('[name=baseColor]').inputValue() === '#4a7dff')
-  await page.waitForTimeout(500)
-  check('solid glass resculpts the preview', !wires.equals(await page.locator('.stage canvas').screenshot()))
+  check('solid glass resculpts the preview', await waitForCanvasPixels(page, '.stage canvas', wires, 'change'))
   await page.screenshot({ path: `${artifactDir}/solid-glass.png` })
   await page.getByRole('button', { name: 'Undo' }).click()
   check('solid glass is a single undo step', !(await radio(page, 'mode', 'embossed').isChecked()))
