@@ -296,6 +296,8 @@ try {
   await check('only adjacent identical scheduled draws share a WebGL pass', async () => {
     const { schedule } = await import(srcBase + 'scheduler.ts')
     const badges = Array.from({ length: 5 }, () => make({ interaction: 'none' }))
+    // Match test.html so shrinking the shared surface can't split the first run.
+    for (const b of badges) b.host.style.width = b.host.style.height = '150px'
     await Promise.all(badges.map(b => b.ready))
     await nextFrame()
     const gl = badges[0].renderer.gl
@@ -329,6 +331,11 @@ try {
     await checkFrame(3, null, b => b.renderFrame(b.resolved.render.pose))
     await checkFrame(3, null, b => b.toDataURL())
     await checkFrame(2, null, b => { b.renderer.canvas.width += 128 })
+    // An unavailable drawing buffer must disable sharing until it recovers.
+    Object.defineProperty(gl, 'drawingBufferWidth', { configurable: true, value: 0 })
+    await checkFrame(badges.length)
+    delete gl.drawingBufferWidth
+    await checkFrame(1)
     await checkFrame(3, b => b.glint())
     return gl.getError() === gl.NO_ERROR
   })
