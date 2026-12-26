@@ -137,6 +137,61 @@ describe('flat fallback lifecycle and exports', () => {
   })
 })
 
+describe('reduced motion', () => {
+  it('shares one live query across badges and reads the current preference on each check', () => {
+    let reduced = false
+    class LiveQuery {
+      get matches() { return reduced }
+    }
+    const matchMedia = vi.fn(() => new LiveQuery())
+    vi.stubGlobal('window', { MediaQueryList: LiveQuery, matchMedia })
+    const idle = createBadge({ idle: 'shine' })
+    const badge = createBadge()
+    vi.mocked(schedule).mockClear()
+
+    expect(idle.frame(1 / 60)).toBe(true)
+    reduced = true
+    expect(idle.frame(1 / 60)).toBe(false)
+    badge.spin()
+    badge.glint()
+    expect(schedule).not.toHaveBeenCalled()
+    reduced = false
+    badge.glint()
+    expect(schedule).toHaveBeenCalledOnce()
+    expect(matchMedia).toHaveBeenCalledExactlyOnceWith('(prefers-reduced-motion: reduce)')
+  })
+
+  it('follows a replacement matcher even when it returns snapshots', () => {
+    class LiveQuery { get matches() { return true } }
+    const view = { MediaQueryList: LiveQuery, matchMedia: () => new LiveQuery() }
+    vi.stubGlobal('window', view)
+    const badge = createBadge({ idle: 'shine' })
+    expect(badge.frame(1 / 60)).toBe(false)
+    let reduced = false
+    view.matchMedia = () => ({ matches: reduced })
+    expect(badge.frame(1 / 60)).toBe(true)
+    reduced = true
+    expect(badge.frame(1 / 60)).toBe(false)
+  })
+
+  it('does not cache a shim that stores matches on each instance', () => {
+    let reduced = false
+    class Snapshot { matches = reduced }
+    vi.stubGlobal('window', { MediaQueryList: Snapshot, matchMedia: () => new Snapshot() })
+    const badge = createBadge({ idle: 'shine' })
+    expect(badge.frame(1 / 60)).toBe(true)
+    reduced = true
+    expect(badge.frame(1 / 60)).toBe(false)
+  })
+
+  it('allows motion without matchMedia or a window', () => {
+    const badge = createBadge({ idle: 'shine' })
+    expect(badge.frame(1 / 60)).toBe(true)
+    vi.stubGlobal('window', undefined)
+    expect(badge.frame(1 / 60)).toBe(true)
+  })
+})
+
 describe('pointer redraws', () => {
   function redrawRequests(): number {
     vi.mocked(schedule).mockClear()

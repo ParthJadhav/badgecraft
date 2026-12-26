@@ -41,8 +41,22 @@ function stepSpring(s: Spring, dt: number, stiffness: number, damping: number): 
   return true
 }
 
-const prefersReducedMotion = () =>
-  typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+let motionQuery: { view: Window; matcher: typeof matchMedia; list: MediaQueryList } | undefined
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined') return false
+  const matcher = window.matchMedia
+  if (typeof matcher !== 'function') return false
+  if (motionQuery?.view === window && motionQuery.matcher === matcher) return motionQuery.list.matches
+
+  const list = matcher.call(window, '(prefers-reduced-motion: reduce)')
+  // Native lists read matches from the prototype. Shims may store a snapshot on each instance.
+  motionQuery = typeof window.MediaQueryList === 'function' && list instanceof window.MediaQueryList &&
+    !Object.prototype.hasOwnProperty.call(list, 'matches')
+    ? { view: window, matcher, list }
+    : undefined
+  return list.matches
+}
 
 /**
  * A badge rendered into `host`. Framework wrappers (React, Vue, the
