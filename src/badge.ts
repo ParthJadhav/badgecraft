@@ -68,6 +68,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private visible = true
   private destroyed = false
   private dirty = true
+  private sampled = false
+  private canvasResets?: MutationObserver
   private isReady = false
   private resolveReady!: () => void
   private rejectReady!: (error: Error) => void
@@ -229,11 +231,24 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     }
     this.cleanups.push(() => ro.disconnect())
 
+    const restore = () => this.invalidate()
+    this.canvas.addEventListener('contextrestored', restore)
+    this.cleanups.push(() => this.canvas.removeEventListener('contextrestored', restore))
+
     if (typeof IntersectionObserver !== 'undefined') {
+      // Even assigning canvas.width to itself erases the bitmap without a layout resize.
+      this.canvasResets = new MutationObserver(() => { this.dirty = true })
+      this.canvasResets.observe(this.canvas, { attributeFilter: ['width', 'height'] })
+      this.cleanups.push(() => this.canvasResets?.disconnect())
+
       const io = new IntersectionObserver(
         (entries) => {
           this.visible = entries[entries.length - 1].isIntersecting
-          if (this.visible) this.invalidate()
+          if (!this.visible || this.destroyed) return
+          // Resume motion without repainting a settled canvas. An absolute sample
+          // temporarily replaces the live pose without changing the motion state.
+          if (this.sampled) this.dirty = true
+          schedule(this)
         },
         { rootMargin: '200px' },
       )
@@ -257,6 +272,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w
       this.canvas.height = h
+      this.canvasResets?.takeRecords() // We repaint our own resizes synchronously below.
       this.dirty = true
     }
     const wanted = this.targetMapSize()
@@ -379,6 +395,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     const w = img.naturalWidth * scale
     const h = img.naturalHeight * scale
     this.ctx.drawImage(img, (width - w) / 2, (height - h) / 2, w, h)
+    this.dirty = false
     this.markReady()
   }
 
@@ -422,6 +439,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       },
       this.ctx,
     )
+    this.sampled = !!frame
     if (frame) return
     this.dirty = false
     this.markReady()
@@ -491,13 +509,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.pitch.x + this.yaw.x * 1e3 + this.shine * 1e7 !== before) this.dirty = true
     // Static redraws happen even off-screen (cheap, and nothing is blank when scrolled to);
     // continuous animation only runs while visible.
-    if (this.dirty) {
-      if (this.renderer) this.renderNow()
-      else {
-        this.paintFallback()
-        this.dirty = false
-      }
-    }
+    if (this.dirty) this.renderNow()
     return moving && this.visible
   }
 

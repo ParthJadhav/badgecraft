@@ -231,6 +231,67 @@ try {
   }
   await check('locked badges do not redraw for the pointer', lockedPointer)
   await check('locked fallback does not redraw for the pointer', lockedPointer, true)
+  const scrollReentry = async () => {
+    document.body.style.height = '4000px'
+    const b = make({ interaction: 'none', pose: { yaw: 15 } })
+    b.canvas.style.pointerEvents = 'none'
+    await b.ready
+    const scroll = async visible => {
+      scrollTo(0, visible ? 0 : 2000)
+      while (b.visible !== visible) await nextFrame()
+      await nextFrame() // Let the scheduled frame run after intersection delivery.
+    }
+    await scroll(false)
+    const { ctx, canvas } = b
+    const draw = ctx.drawImage.bind(ctx)
+    let draws = 0
+    ctx.drawImage = (...args) => { draws++; draw(...args) }
+    const painted = () => ctx.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3] > 0
+    await scroll(true)
+    if (draws || !painted()) throw new Error('clean re-entry should reuse the first paint')
+
+    await scroll(false)
+    b.update({ padding: 0.25 })
+    await nextFrame()
+    if (!draws || !painted()) throw new Error('missed offscreen update')
+    const width = canvas.width
+    b.host.style.width = '120px'
+    while (canvas.width === width) await nextFrame()
+    if (!painted()) throw new Error('blank after resize')
+    draws = 0
+    await scroll(true)
+    if (draws) throw new Error('repainted a completed resize')
+
+    await scroll(false)
+    canvas.width = canvas.width
+    if (painted()) throw new Error('expected canvas reset')
+    await scroll(true)
+    if (!painted()) throw new Error('missed canvas reset')
+    await scroll(false)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    canvas.dispatchEvent(new Event('contextrestored'))
+    await nextFrame()
+    if (!painted()) throw new Error('missed offscreen 2D context restoration')
+    await scroll(true)
+
+    if (b.renderer) {
+      await scroll(false)
+      b.renderFrame({ yaw: 80 })
+      const sample = canvas.toDataURL()
+      await scroll(true)
+      if (canvas.toDataURL() === sample || !painted()) throw new Error('absolute sample persisted')
+      await scroll(false)
+      b.update({ idle: 'float' })
+      await nextFrame()
+      await scroll(true)
+      const yaw = b.yaw.x
+      await nextFrame()
+      if (b.yaw.x === yaw) throw new Error('motion did not resume')
+    }
+    return true
+  }
+  await check('scrolling reuses only current badge pixels and resumes motion', scrollReentry)
+  await check('scrolling reuses only current fallback pixels', scrollReentry, true)
   await check('unlocking lets the pointer tilt again and locking returns the badge to flat', async () => {
     const b = make({ locked: true }); await b.ready; b.host.scrollIntoView()
     const { left, top } = b.canvas.getBoundingClientRect()
