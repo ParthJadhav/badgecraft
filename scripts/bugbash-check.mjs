@@ -397,6 +397,46 @@ try {
     const b = new Badge(host, {svg:art}); document.body.append(host)
     return await settle(b.ready) === 'ready' && host.getAttribute('role') === 'img'
   })
+  await check('fixed grid items mount without a geometry read and still resize', async () => {
+    const grid = document.createElement('div')
+    grid.style.display = 'grid'
+    const host = document.createElement('div')
+    host.style.cssText = 'display:inline-block;width:48px;height:48px'
+    grid.append(host)
+    document.body.append(grid)
+    let reads = 0
+    const rects = host.getClientRects.bind(host)
+    host.getClientRects = () => { reads++; return rects() }
+    const b = new Badge(host, { svg: art })
+    if (host.computedStyleMap && reads) return false
+    if (await settle(b.ready) !== 'ready' || b.canvas.width !== 48 || b.canvas.height !== 48) return false
+    host.style.width = '64px'
+    await nextFrame()
+    return b.canvas.width === 64 && b.canvas.height === 48
+  })
+  await check('host sizing honors inline layout, zero height and stylesheet overrides synchronously', async () => {
+    const style = document.createElement('style')
+    style.textContent = '.auto-height { height:auto !important } .collapsed { max-height:0 }'
+    document.head.append(style)
+    const mount = (display, height, className = '') => {
+      const host = document.createElement('span')
+      host.style.cssText = `display:${display};width:48px;height:${height}`
+      host.className = className
+      document.body.append(host)
+      return new Badge(host, { svg: art })
+    }
+    const inline = mount('inline', '48px')
+    const zero = mount('inline-block', '0px')
+    const overridden = mount('inline-block', '48px', 'auto-height')
+    const collapsed = mount('inline-block', '48px', 'collapsed')
+    if (inline.host.style.display !== 'inline-block' || !zero.host.style.aspectRatio ||
+        !collapsed.host.style.aspectRatio || !overridden.host.style.aspectRatio || overridden.host.clientHeight !== 48) return false
+    const fixed = mount('inline-block', '48px')
+    fixed.host.className = 'auto-height'
+    await Promise.resolve()
+    fixed.host.className = ''
+    return !fixed.host.style.aspectRatio
+  })
   await check('destroy suppresses late network rejection', async () => {
     const fetchOriginal = window.fetch
     window.fetch = async (...args) => { if (String(args[0]).includes('late.svg')) { await wait(100); throw new Error('offline') }; return fetchOriginal(...args) }

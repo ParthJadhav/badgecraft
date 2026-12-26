@@ -19,6 +19,25 @@ const nearestTurn = (yaw: number) => Math.round(yaw / 360) * 360
 /** Rebake only when the wanted relief maps are clearly larger than the current ones. */
 const outgrows = (wanted: number, current: number) => wanted > current * 1.25
 
+// CSS Typed OM gives computed values (including !important overrides) without
+// resolving used sizes. Reading clientHeight after every canvas insertion would
+// otherwise lay out the whole grid once per badge.
+function hasFixedHostSize(host: HTMLElement): boolean {
+  const { width, height } = host.style
+  if (!/^[1-9]\d*px$/.test(width) || !/^[1-9]\d*px$/.test(height)) return false
+  const style = host.computedStyleMap?.()
+  if (!style || String(style.get('width')) !== width || String(style.get('height')) !== height) return false
+  const display = String(style.get('display'))
+  if (display !== 'block' && display !== 'inline-block') return false
+  // A height constraint, borders, scrollbars or flex shrinking can still
+  // collapse the client height. Keep the synchronous defaults in those cases.
+  if (String(style.get('max-height')) !== 'none' || String(style.get('box-sizing')) !== 'content-box' ||
+      String(style.get('overflow-x')) !== 'visible' || !host.parentElement || host.assignedSlot) return false
+  const parent = getComputedStyle(host.parentElement)
+  return parent.display === 'block' || parent.display === 'grid' || parent.display === 'inline-grid' ||
+    (parent.display.endsWith('flex') && parent.flexDirection.startsWith('row') && parent.writingMode === 'horizontal-tb')
+}
+
 interface Spring {
   x: number
   v: number
@@ -103,7 +122,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     this.canvas.height = 0
     host.appendChild(this.canvas)
     if (!host.hasAttribute('role')) host.setAttribute('role', 'img')
-    this.ensureHostSize()
+    if (!hasFixedHostSize(host)) this.ensureHostSize()
     const ctx = this.canvas.getContext('2d')
     if (!ctx) {
       this.canvas.remove()
