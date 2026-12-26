@@ -1,6 +1,9 @@
 import { PromiseLru } from '../cache'
 
 const fetched = new PromiseLru<string>({ entries: 32 })
+// Keep sharing evicted requests until their bodies finish, with a cap for stalled fetches.
+const pending = new Map<string, Promise<string>>()
+const MAX_PENDING = 256
 
 /** Resolve markup, a data URL, a URL or an element into SVG markup. */
 export async function loadSvgSource(input: string | SVGElement): Promise<string> {
@@ -20,9 +23,18 @@ export async function loadSvgSource(input: string | SVGElement): Promise<string>
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   }
   const url = new URL(s, document.baseURI).href
-  return fetched.get(url, async () => {
-    const res = await fetch(url)
-    if (!res.ok) throw new Error(`badgecraft: failed to load SVG from ${s} (${res.status})`)
-    return res.text()
+  return fetched.get(url, () => {
+    const shared = pending.get(url)
+    if (shared) return shared
+
+    const request = fetch(url).then((res) => {
+      if (!res.ok) throw new Error(`badgecraft: failed to load SVG from ${s} (${res.status})`)
+      return res.text()
+    }).finally(() => {
+      if (pending.get(url) === request) pending.delete(url)
+    })
+    if (pending.size >= MAX_PENDING) pending.delete(pending.keys().next().value!)
+    pending.set(url, request)
+    return request
   })
 }
