@@ -490,7 +490,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     // Redraw whenever the pose changed, including the frame a spring snaps to rest.
     if (this.pitch.x + this.yaw.x * 1e3 + this.shine * 1e7 !== before) this.dirty = true
     // Static redraws happen even off-screen (cheap, and nothing is blank when scrolled to);
-    // continuous animation only runs while visible.
+    // only visible WebGL badges can animate the pose or shine.
     if (this.dirty) {
       if (this.renderer) this.renderNow()
       else {
@@ -498,7 +498,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         this.dirty = false
       }
     }
-    return moving && this.visible
+    return moving && this.visible && this.renderer !== null
   }
 
   private stopMotion(): void {
