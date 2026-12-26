@@ -32,8 +32,23 @@ const bakes = new PromiseLru<BakeOutput>({
   sizeOf: (out) => out.surface.byteLength + out.albedo.byteLength + out.weights.byteLength,
 })
 
+// ResizeObserver callbacks for a batch of mounts can have microtasks between
+// them. Share one exact source until a single timer clears the whole batch.
+let recentSource: { source: string; hash: string } | undefined
+
+function sourceHash(source: string): string {
+  // Skip cheap hashes and bound the retained string length in UTF-16 code units.
+  if (source.length < 4096 || source.length > 2 * 1024 * 1024) return hashString(source)
+  if (recentSource?.source === source) return recentSource.hash
+
+  const hash = hashString(source)
+  if (!recentSource) setTimeout(() => { recentSource = undefined }, 0)
+  recentSource = { source, hash }
+  return hash
+}
+
 /** The cache key of the relief maps for `source`, and a bake shared by every badge asking for the same key. */
 export function reliefMaps(source: string, settings: BakeSettings, size: number): { key: string; bake: () => Promise<BakeOutput> } {
-  const key = `${hashString(source)}:${hashString(stableStringify(settings))}:${size}`
+  const key = `${sourceHash(source)}:${hashString(stableStringify(settings))}:${size}`
   return { key, bake: () => bakes.get(key, () => bakeSvg(source, settings, size)) }
 }
