@@ -341,6 +341,8 @@ environment: {
 environment: { url: '/hdri/studio_small_08_1k.hdr', intensity: 1.2 } // .hdr (RGBE) or any image format
 ```
 
+Custom procedural environments use the first eight slots of `lights` in array order. Empty slots count toward the limit. Changing only later entries leaves the lighting unchanged and skips re-filtering and redrawing.
+
 Environments are pre-filtered once per page (GGX importance sampling into a roughness mip chain plus a diffuse irradiance map) and shared by all badges.
 
 ## Technology choices

@@ -1,8 +1,8 @@
-import type { BakeOutput } from './bake/bake'
+import type { BakeOutput, BakeParams } from './bake/bake'
 import { bakeAsync } from './bake/client'
 import { PromiseLru } from './cache'
 import type { BakeSettings } from './options'
-import { prepareSvg } from './svg/prepare'
+import { isStaticArtwork, prepareSvg } from './svg/prepare'
 import { rasterizeSvg } from './svg/rasterize'
 import { hashString, stableStringify } from './util'
 
@@ -33,7 +33,20 @@ const bakes = new PromiseLru<BakeOutput>({
 })
 
 /** The cache key of the relief maps for `source`, and a bake shared by every badge asking for the same key. */
-export function reliefMaps(source: string, settings: BakeSettings, size: number): { key: string; bake: () => Promise<BakeOutput> } {
-  const key = `${hashString(source)}:${hashString(stableStringify(settings))}:${size}`
-  return { key, bake: () => bakes.get(key, () => bakeSvg(source, settings, size)) }
+export function reliefMaps(source: string, settings: BakeSettings, size: number) {
+  const sourceKey = hashString(source)
+  const keyFor = (bake: BakeSettings) => `${sourceKey}:${hashString(stableStringify(bake))}:${size}`
+  const key = keyFor(settings)
+
+  // Restore only controls unused by the installed maps, then check the full
+  // key. An explicit inset can use all three even in embossed mode.
+  function matchesEnamelEdit(currentKey: string, current: BakeParams, hasInset: boolean): boolean {
+    const noInset = hasInset === false
+    if (!noInset && current.enamelDome !== 0) return false
+    const { enamelLevel, enamelDome, domeWidth } = current
+    const params = { ...settings.params, domeWidth, ...(noInset ? { enamelLevel, enamelDome } : {}) }
+    return keyFor({ ...settings, params }) === currentKey && isStaticArtwork(source, settings.prepare)
+  }
+
+  return { key, matchesEnamelEdit, bake: () => bakes.get(key, () => bakeSvg(source, settings, size)) }
 }

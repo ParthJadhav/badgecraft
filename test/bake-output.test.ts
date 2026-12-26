@@ -91,6 +91,8 @@ describe('bake output compatibility', () => {
       scope.onmessage({ data: { id: 7, input } })
       expect(response?.id).toBe(7)
       expect(response?.error).toBeUndefined()
+      expect(expected.hasInset).toBe(fixture !== embossedBadge)
+      expect(response?.out?.hasInset).toBe(expected.hasInset)
       expect(hash(response!.out!)).toBe(hash(expected))
     }
   })
