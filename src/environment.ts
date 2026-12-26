@@ -1,3 +1,4 @@
+import { MAX_LIGHTS } from './render/shaders'
 import type { EnvironmentInput, EnvironmentLight, EnvironmentPreset, ImageEnvironment, ProceduralEnvironment } from './types'
 import { finiteOr, stableStringify } from './util'
 
@@ -86,12 +87,15 @@ export type ResolvedEnvironment =
   | { kind: 'image'; spec: Required<ImageEnvironment>; key: string }
 
 function resolveProcedural(input: ProceduralEnvironment): ResolvedProceduralEnvironment {
+  // Both cache and redraw keys must describe only the slots the shader reads.
+  const lights = input.lights ?? []
+  const slots = lights.length > MAX_LIGHTS ? lights.slice(0, MAX_LIGHTS) : lights
   return {
     top: input.top ?? '#555555',
     horizon: input.horizon ?? '#222222',
     bottom: input.bottom ?? '#080808',
     intensity: finiteOr(input.intensity, 1, 0, 10000),
-    lights: (input.lights ?? []).map((light) => {
+    lights: slots.map((light) => {
       const size = light.size ?? 30
       const [width, height] = Array.isArray(size) ? size : [size, size]
       return {

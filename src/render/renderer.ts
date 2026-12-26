@@ -438,8 +438,7 @@ export class Renderer {
   ): void {
     const gl = this.gl
     const p = this.envProgram
-    const { intensity } = spec
-    const lights = spec.lights.slice(0, MAX_LIGHTS)
+    const { intensity, lights } = spec
     const dirs = new Float32Array(MAX_LIGHTS * 3)
     const colors = new Float32Array(MAX_LIGHTS * 3)
     const shapes = new Float32Array(MAX_LIGHTS * 4)
