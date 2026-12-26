@@ -144,12 +144,23 @@ it('ignores a late failure after different artwork has replaced the entry', asyn
   expect(prepareSvg).toHaveBeenCalledTimes(2)
 })
 
-it('rechecks a CSS variable in the configured artwork color', async () => {
+it.each([
+  'inherit', '  InHeRiT  ', 'currentColor', '\tCURRENTcolor\n', 'unset', 'revert', 'revert-layer', 'initial',
+  'var(--badge-color)', 'color-mix(in srgb, currentColor, red)', 'attr(data-color type(<color>))',
+  'if(media(width > 500px): red; else: transparent)', '--badge-ink()',
+])('rechecks page-dependent configured color %s', async (color) => {
   const bake = await pipeline()
-  const color = 'var(--badge-color)'
   await bake({ color })
   await bake({ color, rim: 0.1 })
   expect(prepareSvg).toHaveBeenCalledTimes(2)
+})
+
+it.each([undefined, '#f00', 'red', 'rgb(1 2 3)'])('reuses currentColor artwork with fixed color %s', async (color) => {
+  const bake = await pipeline()
+  const svg = '<svg><rect width="10" height="10" fill="currentColor"/></svg>'
+  await bake({ svg, color })
+  await bake({ svg, color, relief: { depth: 0.1 } })
+  expect(rasterizeSvg).toHaveBeenCalledTimes(4)
 })
 
 it('expires on access even if a background tab has delayed the timer', async () => {

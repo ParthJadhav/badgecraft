@@ -13,6 +13,10 @@ const RASTER_KEEP_SIZE = 512
 // the measured viewBox. Skip escaped markup that can hide these dependencies.
 const pageDependent = /[&\\]|<(?:[^\s<>:]+:)?(?:text|style)\b|(?:var|env|light-dark)\(/i
 const relativeLength = /\d(?:r?(?:em|ex|ch|lh|cap|ic)|[sld]?v(?:[whib]|min|max)|cq(?:[whib]|min|max))\b/i
+// currentColor in the artwork is stable with a fixed host color. In the host's
+// own color declaration it inherits from the page, even inside color functions.
+// Custom CSS functions (--name) can also read the page's inherited properties.
+const pageColor = /\b(?:currentcolor|inherit|initial|unset|revert(?:-layer)?)\b|(?:attr|if)\(|--/i
 
 // One set of four RGBA images (at most 4 MiB) through a slider drag.
 interface RasterEntry {
@@ -37,7 +41,11 @@ function rasterizePasses(source: string, prepare: PrepareOptions, size: number) 
 
 /** SVG → relief maps. Runs the DOM work here and the heavy lifting in a worker. */
 async function bakeSvg(source: string, { prepare, params }: BakeSettings, size: number, sourceKey: string): Promise<BakeOutput> {
-  if (size > RASTER_KEEP_SIZE || pageDependent.test(source) || relativeLength.test(source) || pageDependent.test(prepare.color)) {
+  if (
+    size > RASTER_KEEP_SIZE ||
+    pageDependent.test(source) || relativeLength.test(source) ||
+    pageDependent.test(prepare.color) || pageColor.test(prepare.color)
+  ) {
     const [roles, slotsA, slotsB, albedo] = await rasterizePasses(source, prepare, size)
     return bakeAsync({ size, roles, slotsA, slotsB, albedo, params })
   }

@@ -98,6 +98,19 @@ try {
     const edited = await coverage(.06, 'shared')
     return edited !== before && edited === await coverage(.06, 'fresh')
   })
+  await check('a relief edit rechecks configured colors inherited from the page', async () => {
+    const { resolveOptions } = await import(srcBase + 'options.ts')
+    const svg = '<svg viewBox="0 0 20 20"><rect width="12" height="12" fill="currentColor"/></svg>'
+    const { reliefMaps } = await import(srcBase + 'pipeline.ts')
+    for (const color of ['inherit', 'currentColor', '  UnSeT  ', 'revert', 'revert-layer']) {
+      const bake = depth => reliefMaps(svg, resolveOptions({ svg, color, relief: { depth } }).bake, 128).bake()
+      document.body.style.color = 'red'
+      if ((await bake(.05)).coverage === 0) return false
+      document.body.style.color = 'transparent'
+      if ((await bake(.06)).coverage !== 0) return false
+    }
+    return true
+  })
   await check('single gradient retains enamel colours in auto mode', async () => {
     const { prepareSvg } = await import(srcBase + 'svg/prepare.ts')
     const svg = '<svg viewBox="0 0 10 10"><defs><linearGradient id="a"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="10" height="10" fill="url(#a)"/></svg>'
