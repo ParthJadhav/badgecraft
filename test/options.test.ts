@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { resolveOptions } from '../src/options'
-import { resolveMaterial } from '../src/materials'
+import { environments } from '../src/environment'
+import type { BadgeOptions } from '../src/types'
+import { stableStringify } from '../src/util'
+import { materials, resolveMaterial } from '../src/materials'
 import { parseColor } from '../src/color'
 import { MAX_LIGHTS } from '../src/render/shaders'
 import type { EnvironmentLight } from '../src/types'
@@ -96,4 +99,53 @@ it('normalizes malformed environment values and extreme rotations', async () => 
   }
   expect(resolveEnvironment({url:'/studio.hdr', intensity:NaN})).toMatchObject({spec:{intensity:1}})
   expect(Number.isFinite(resolveOptions({svg:'',environmentRotation:1e308}).render.envRotation)).toBe(true)
+})
+
+describe('option comparison keys', () => {
+  it('compares extra material fields canonically without calling serialization hooks', () => {
+    const toJSON = () => { throw new Error('unexpected toJSON') }
+    const first = { preset: 'gold' as const, toJSON, id: 3, data: { b: 2, a: 1, toJSON } }
+    const second = { preset: 'gold' as const, data: { a: 1, b: 2 }, id: 3 }
+    const key = resolveOptions({ svg: '', metal: first }).renderKey
+    expect(resolveOptions({ svg: '', metal: second }).renderKey).toBe(key)
+    second.data.b++
+    expect(resolveOptions({ svg: '', metal: second }).renderKey).not.toBe(key)
+    const callbackOnly = { preset: 'gold' as const, toJSON }
+    expect(resolveOptions({ svg: '', metal: callbackOnly }).renderKey).toBe(resolveOptions({ svg: '' }).renderKey)
+  })
+
+  it('reads current values from mutable presets on every update', () => {
+    const options = { svg: '', metal: 'gold', environment: 'studio' } as const
+    const light = environments.studio.lights![0]
+    const { roughness } = materials.gold
+    const { azimuth } = light
+    try {
+      const initial = resolveOptions(options)
+      materials.gold.roughness = 0.77
+      const changed = resolveOptions(options)
+      expect(changed.renderKey).not.toBe(initial.renderKey)
+      light.azimuth += 5
+      const relit = resolveOptions(options)
+      expect(relit.renderKey).not.toBe(changed.renderKey)
+      expect(relit.bakeKey).toBe(initial.bakeKey)
+    } finally {
+      materials.gold.roughness = roughness
+      light.azimuth = azimuth
+    }
+  })
+})
+
+it('keeps the same canonical keys across preset and custom shapes', () => {
+  const toJSON = () => { throw new Error('unexpected toJSON') }
+  const oddColor = { value: '#abc', toJSON } as unknown as string
+  for (const options of [
+    { svg: '', frame: 'circle' },
+    { svg: '', environment: 'soft', relief: { profile: 'pillow' } },
+    { svg: '', color: oddColor, metal: { color: oddColor }, environment: { lights: [{ azimuth: 1, elevation: 2, color: oddColor }] } },
+    { svg: '', frame: { path: 'M0 1Z' }, environment: { lights: [] } },
+  ] satisfies BadgeOptions[]) {
+    const { bake, render, bakeKey, renderKey } = resolveOptions(options)
+    expect(bakeKey).toBe(stableStringify(bake))
+    expect(renderKey).toBe(stableStringify(render))
+  }
 })
