@@ -58,16 +58,20 @@ function ArtworkPicker({ state, library, error, edit, onFile }: InspectorProps) 
   const fileInput = useRef<HTMLInputElement>(null)
   const pasteId = useId()
   const [pasteOpen, setPasteOpen] = useState(false)
+  const examples = useMemo(() => artworks.map(({ id, title }) => {
+    const source = library[id]
+    return { id, title, preview: source && svgDataUrl(source) }
+  }), [library])
   const customPreview = useMemo(() => (state.custom && !error ? svgDataUrl(state.custom) : null), [state.custom, error])
   const choose = (artwork: ArtworkId | 'custom') => edit({ artwork }, 'artwork')
   return (
     <>
       <fieldset className="artwork-grid">
         <legend className="sr-only">Artwork</legend>
-        {artworks.map((artwork) => (
+        {examples.map((artwork) => (
           <label key={artwork.id} className="artwork-tile" title={artwork.title}>
-            <input type="radio" name="artwork" value={artwork.id} checked={state.artwork === artwork.id} onChange={() => choose(artwork.id)} className="choice-input" disabled={!library[artwork.id]} />
-            <img src={artwork.url} alt="" width="40" height="40" loading="lazy" decoding="async" />
+            <input type="radio" name="artwork" value={artwork.id} checked={state.artwork === artwork.id} onChange={() => choose(artwork.id)} className="choice-input" disabled={!artwork.preview} />
+            <img src={artwork.preview} alt="" width="40" height="40" loading="lazy" decoding="async" />
             <span className="sr-only">{artwork.title}</span>
           </label>
         ))}

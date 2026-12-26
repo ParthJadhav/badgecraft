@@ -20,6 +20,25 @@ const nearestTurn = (yaw: number) => Math.round(yaw / 360) * 360
 /** Rebake only when the wanted relief maps are clearly larger than the current ones. */
 const outgrows = (wanted: number, current: number) => wanted > current * 1.25
 
+// CSS Typed OM gives computed values (including !important overrides) without
+// resolving used sizes. Reading clientHeight after every canvas insertion would
+// otherwise lay out the whole grid once per badge.
+function hasFixedHostSize(host: HTMLElement): boolean {
+  const { width, height } = host.style
+  if (!/^[1-9]\d*px$/.test(width) || !/^[1-9]\d*px$/.test(height)) return false
+  const style = host.computedStyleMap?.()
+  if (!style || String(style.get('width')) !== width || String(style.get('height')) !== height) return false
+  const display = String(style.get('display'))
+  if (display !== 'block' && display !== 'inline-block') return false
+  // A height constraint, borders, scrollbars or flex shrinking can still
+  // collapse the client height. Keep the synchronous defaults in those cases.
+  if (String(style.get('max-height')) !== 'none' || String(style.get('box-sizing')) !== 'content-box' ||
+      String(style.get('overflow-x')) !== 'visible' || !host.parentElement || host.assignedSlot) return false
+  const parent = getComputedStyle(host.parentElement)
+  return parent.display === 'block' || parent.display === 'grid' || parent.display === 'inline-grid' ||
+    (parent.display.endsWith('flex') && parent.flexDirection.startsWith('row') && parent.writingMode === 'horizontal-tb')
+}
+
 interface Spring {
   x: number
   v: number
@@ -70,6 +89,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private visible = true
   private destroyed = false
   private dirty = true
+  private sampled = false
+  private canvasResets?: MutationObserver
   private isReady = false
   private resolveReady!: () => void
   private rejectReady!: (error: Error) => void
@@ -105,7 +126,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     this.canvas.height = 0
     host.appendChild(this.canvas)
     if (!host.hasAttribute('role')) host.setAttribute('role', 'img')
-    this.ensureHostSize()
+    if (!hasFixedHostSize(host)) this.ensureHostSize()
     const ctx = this.canvas.getContext('2d')
     if (!ctx) {
       this.canvas.remove()
@@ -153,10 +174,17 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (next.bakeKey !== prev.bakeKey || this.options.svg !== prevSvg || next.quality !== prev.quality || needsLargerMaps) {
       this.rebuild()
     }
-    if (next.render.environment.key !== prev.render.environment.key) this.loadEnvironment()
+    if (next.render.environment.key !== prev.render.environment.key) this.loadEnvironment(true)
     if (next.render.interaction !== prev.render.interaction || next.render.locked !== prev.render.locked) {
       this.stopMotion()
       this.applyInteractionStyle()
+    } else if (prev.render.locked && next.render.locked &&
+        prev.render.padding === next.render.padding && prev.render.lockedColor === next.render.lockedColor) {
+      // The locked shader uses only the baked outline and its colour. New maps
+      // invalidate on arrival. Keep the clock and settling motion ticking
+      // without forcing a draw or clearing a pending one.
+      if (next.renderKey !== prev.renderKey) schedule(this)
+      return
     }
     if (next.renderKey !== prev.renderKey) this.invalidate()
   }
@@ -231,11 +259,24 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     }
     this.cleanups.push(() => ro.disconnect())
 
+    const restore = () => this.invalidate()
+    this.canvas.addEventListener('contextrestored', restore)
+    this.cleanups.push(() => this.canvas.removeEventListener('contextrestored', restore))
+
     if (typeof IntersectionObserver !== 'undefined') {
+      // Even assigning canvas.width to itself erases the bitmap without a layout resize.
+      this.canvasResets = new MutationObserver(() => { this.dirty = true })
+      this.canvasResets.observe(this.canvas, { attributeFilter: ['width', 'height'] })
+      this.cleanups.push(() => this.canvasResets?.disconnect())
+
       const io = new IntersectionObserver(
         (entries) => {
           this.visible = entries[entries.length - 1].isIntersecting
-          if (this.visible) this.invalidate()
+          if (!this.visible || this.destroyed) return
+          // Resume motion without repainting a settled canvas. An absolute sample
+          // temporarily replaces the live pose without changing the motion state.
+          if (this.sampled) this.dirty = true
+          schedule(this)
         },
         { rootMargin: '200px' },
       )
@@ -259,6 +300,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w
       this.canvas.height = h
+      this.canvasResets?.takeRecords() // We repaint our own resizes synchronously below.
       this.dirty = true
     }
     const wanted = this.targetMapSize()
@@ -313,10 +355,16 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     }
   }
 
-  private async loadEnvironment(): Promise<void> {
+  private async loadEnvironment(fromUpdate = false): Promise<void> {
     if (!this.renderer) return
     const token = ++this.envToken
     const env = this.resolved.render.environment
+    // Skip superseded updates before starting a download or filtering textures.
+    // Relative URLs need the current base URI and blob URLs can be revoked immediately.
+    if (fromUpdate && (env.kind === 'procedural' || /^https?:\/\//i.test(env.spec.url))) {
+      await Promise.resolve()
+      if (token !== this.envToken || this.destroyed) return
+    }
     try {
       const handle = await this.renderer.acquireEnvironment(env)
       if (token !== this.envToken || this.destroyed) {
@@ -384,6 +432,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     const w = img.naturalWidth * scale
     const h = img.naturalHeight * scale
     this.ctx.drawImage(img, (width - w) / 2, (height - h) / 2, w, h)
+    this.dirty = false
     this.markReady()
   }
 
@@ -392,7 +441,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (!this.destroyed) schedule(this)
   }
 
-  private renderNow(frame?: RenderSettings['pose']): void {
+  private renderNow(frame?: RenderSettings['pose'], scheduled = false): void {
     const r = this.renderer
     if (!r) {
       this.paintFallback()
@@ -426,7 +475,10 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         shine: frame ? 0 : this.shine,
       },
       this.ctx,
+      // First draws can synchronously call user code through onReady.
+      scheduled && this.isReady,
     )
+    this.sampled = !!frame
     if (frame) return
     this.dirty = false
     this.markReady()
@@ -496,13 +548,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.pitch.x + this.yaw.x * 1e3 + this.shine * 1e7 !== before) this.dirty = true
     // Static redraws happen even off-screen (cheap, and nothing is blank when scrolled to);
     // continuous animation only runs while visible.
-    if (this.dirty) {
-      if (this.renderer) this.renderNow()
-      else {
-        this.paintFallback()
-        this.dirty = false
-      }
-    }
+    if (this.dirty) this.renderNow(undefined, true)
     return moving && this.visible
   }
 

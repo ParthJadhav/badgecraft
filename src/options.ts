@@ -1,4 +1,4 @@
-import { resolveEnvironment, type ResolvedEnvironment } from './environment'
+import { resolveEnvironment, type ResolvedEnvironment, type ResolvedLight, type ResolvedProceduralEnvironment } from './environment'
 import { resolveMaterial, type ResolvedMaterial } from './materials'
 import { profileKinds, type BakeParams } from './bake/bake'
 import { toneMappingCodes } from './render/shaders'
@@ -98,6 +98,54 @@ export function resolvePose(pose: BadgeOptions['pose']): RenderSettings['pose'] 
   }
 }
 
+// Cache the sorted field names of a normalized record, never its values.
+// On a different shape use stableStringify, including for material metadata.
+function recordKey<T extends object>(
+  children: { [K in keyof T]?: (value: T[K]) => string } = {},
+  example?: T,
+) {
+  const describe = (keys: string[]) => ({
+    order: keys,
+    fields: (keys.slice().sort() as (keyof T)[]).map(name => ({
+      name,
+      prefix: JSON.stringify(name) + ':',
+      encode: Object.prototype.hasOwnProperty.call(children, name) ? children[name]! : stableStringify,
+    })),
+  })
+  let shape = example && describe(Object.keys(example))
+  return (record: T): string => {
+    const keys = Object.keys(record)
+    const { order, fields } = shape ??= describe(keys)
+    if (keys.length !== order.length) return stableStringify(record)
+    for (let i = 0; i < keys.length; i++) if (keys[i] !== order[i]) return stableStringify(record)
+
+    let out = '{'
+    for (const { name, prefix, encode } of fields) {
+      const value = record[name]
+      if (value === undefined || typeof value === 'function') continue
+      if (out.length > 1) out += ','
+      out += prefix + encode(value)
+    }
+    return out + '}'
+  }
+}
+
+const bakeKey = recordKey<BakeSettings>({ prepare: recordKey<PrepareOptions>(), params: recordKey<BakeParams>() })
+// Seed with the library's fields so the first caller cannot pin arbitrary metadata.
+const materialKey = recordKey({}, resolveMaterial({}, 'metal'))
+const lightKey = recordKey<ResolvedLight>()
+const proceduralKey = recordKey<ResolvedProceduralEnvironment>({
+  lights: lights => `[${lights.map(lightKey).join(',')}]`,
+})
+const environmentKey = recordKey<ResolvedEnvironment>({
+  spec: (spec: ResolvedEnvironment['spec']) => 'lights' in spec ? proceduralKey(spec) : stableStringify(spec),
+})
+const renderKey = recordKey<RenderSettings>({
+  materials: materials => `[${materials.map(materialKey).join(',')}]`,
+  environment: environmentKey,
+  pose: recordKey<RenderSettings['pose']>(),
+})
+
 export function resolveOptions(o: BadgeOptions): Resolved {
   const r = { ...defaults.relief, ...withoutUndefined(o.relief ?? {}) }
   const bake: BakeSettings = {
@@ -150,9 +198,9 @@ export function resolveOptions(o: BadgeOptions): Resolved {
   const quality = typeof o.quality !== 'number' || !Number.isFinite(o.quality) ? 'auto' : clamp(Math.round(o.quality), 64, 2048)
   return {
     bake,
-    bakeKey: stableStringify(bake),
+    bakeKey: bakeKey(bake),
     render,
-    renderKey: stableStringify(render),
+    renderKey: renderKey(render),
     quality,
   }
 }
