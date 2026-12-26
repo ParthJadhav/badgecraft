@@ -65,8 +65,13 @@ describe('Node image export', () => {
   })
 
   it('rejects invalid options without launching Chrome', async () => {
-    for (const options of [{ size: 0 }, { imageQuality: NaN }, { environment: 'https://example.com/light.hdr' }]) {
-      await expect(renderBadge('<svg/>', options)).rejects.toBeInstanceOf(Error)
+    for (const [options, message] of [
+      [{ size: 0 }, /size/], [{ size: 3000 }, /size/], [{ size: NaN }, /size/],
+      [{ timeout: Infinity }, /timeout/], [{ format: 'svg' }, /format/],
+      [{ imageQuality: NaN }, /imageQuality/], [{ imageQuality: 3 }, /imageQuality/],
+      [{ environment: 'https://example.com/light.hdr' }, /environment/],
+    ] as const) {
+      await expect(renderBadge('<svg/>', options)).rejects.toThrow(message)
     }
     expect(chrome.launch).not.toHaveBeenCalled()
   })

@@ -85,5 +85,7 @@ it('checks the rest of the bake key even when a depth edit preserves wire height
   ]) expect(other.matchesInstalled(installed.key, bake.params, plain)).toBe(false)
   const pillow = resolveOptions({ svg, relief: { profile: 'pillow' } }).bake
   const next = resolveOptions({ svg, relief: { ...relief, profile: 'pillow' } }).bake
+  // Exercise a raw depth change even if option resolution normalizes pillow depth.
+  next.params.depth = relief.depth
   expect(reliefMaps(svg, next, 256).matchesInstalled(reliefMaps(svg, pillow, 256).key, pillow.params, plain)).toBe(false)
 })

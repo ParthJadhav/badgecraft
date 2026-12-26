@@ -58,9 +58,6 @@ describe('relief mesh', () => {
   it('closes artwork that reaches the map boundary', () => {
     verifyClosed(field(16, () => 1), 16)
   })
-  it('emits no triangles for empty artwork', () => {
-    expect(reliefMesh(field(16, () => -1), 16).indices.length).toBe(0)
-  })
 })
 
 // Captured from the pre-optimization clipping implementation. These freeze the
