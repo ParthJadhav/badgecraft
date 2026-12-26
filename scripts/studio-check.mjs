@@ -60,6 +60,8 @@ try {
   await wire.press('Enter')
   check('typing the automatic slider position sets an explicit width', await wire.inputValue() === '1.2%' && await auto.isEnabled())
   await page.getByRole('button', { name: 'Get code' }).click()
+  const apple = await readFile(new URL('../playground/public/logos/apple.svg', import.meta.url), 'utf8')
+  check('gallery code includes the original Apple SVG', (await page.locator('#code').textContent()).includes(apple.trim()))
   check('generated code includes the numeric wire width', (await page.locator('#code').textContent()).includes('"outline": 0.012'))
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
@@ -307,12 +309,25 @@ try {
   check('the main action stays on the first screen under a three-line headline', await page.locator('.hero h1').evaluate((h1) => h1.offsetHeight > 100) && await actionOnFirstScreen())
 
   const storagePage = await context.newPage()
+  // Vite serves raw imports as modules in development. The built Studio
+  // should need no separate requests for either artwork or thumbnails.
+  const svgRequests = []
+  if (built) await storagePage.route(/\.svg(?:\?|$)/, (route) => {
+    svgRequests.push(route.request().url())
+    return route.abort()
+  })
   await storagePage.addInitScript(() => {
     Storage.prototype.getItem = () => { throw new Error('Storage disabled') }
     Storage.prototype.setItem = () => { throw new Error('Storage disabled') }
   })
   await storagePage.goto(`${base}/studio.html`); await ready(storagePage)
   check('Studio works when local storage is blocked', await storagePage.locator('#png').isEnabled())
+  const previews = await storagePage.locator('.artwork-tile img').evaluateAll(async images => {
+    await Promise.all(images.map(image => image.decode()))
+    return images.length
+  })
+  check('all eight artwork previews decode and can be selected', previews === 8 && await storagePage.locator('input[name=artwork]:enabled').count() === 8)
+  if (built) check('the built Studio starts without requesting SVG files', svgRequests.length === 0)
   await storagePage.close()
   if (built) {
     for (const demo of ['react', 'vue', 'element']) {
