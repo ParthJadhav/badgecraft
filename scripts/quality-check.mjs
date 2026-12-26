@@ -2,6 +2,7 @@
 // node scripts/quality-check.mjs artifacts/quality-before
 // node scripts/quality-check.mjs artifacts/quality-after artifacts/quality-before
 // BADGE_BASELINE_DIR supports the same source snapshot as benchmark.mjs.
+import { pixelError, pixelRegression } from './lib/pixel-error.mjs'
 import { fileURLToPath } from 'node:url'
 import { chromeFlags, launchChrome, servePlayground } from './lib/browser.mjs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -97,24 +98,8 @@ try {
           const previous = oldReport.cases.find(entry => entry.id === id)
           if (!previous || previous.width !== result.width || previous.height !== result.height) throw new Error(`Reference dimensions differ: ${id}`)
           const before = await readFile(`${reference}/${id}.rgba`)
-          if (before.length !== bytes.length) throw new Error(`Reference length differs: ${id}`)
-          // Compare premultiplied RGB and alpha. Near-transparent pixels can
-          // have unstable straight RGB without any visible colour difference.
-          let sum = 0, max = 0, changed = 0
-          for (let i = 0; i < bytes.length; i += 4) {
-            let pixelMax = Math.abs(bytes[i + 3] - before[i + 3])
-            sum += pixelMax
-            for (let c = 0; c < 3; c++) {
-              const delta = Math.abs(bytes[i + c] * bytes[i + 3] / 255 - before[i + c] * before[i + 3] / 255)
-              sum += delta
-              pixelMax = Math.max(pixelMax, delta)
-            }
-            max = Math.max(max, pixelMax)
-            if (pixelMax > 2) changed++
-          }
-          Object.assign(result, { meanError: sum / bytes.length, maxError: max, changedPixelRatio: changed / (bytes.length / 4) })
-          // Allow tiny GPU interpolation/rounding differences, not a visual redesign.
-          if (result.meanError > 0.1 || result.changedPixelRatio > 0.001 || max > 16) report.failures.push(`Pixel regression: ${id}`)
+          Object.assign(result, pixelError(bytes, before))
+          if (pixelRegression(result)) report.failures.push(`Pixel regression: ${id}`)
         }
         report.cases.push(result)
       }
