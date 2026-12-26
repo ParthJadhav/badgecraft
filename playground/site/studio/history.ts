@@ -12,6 +12,9 @@ export interface History {
   /** The latest state whose artwork rendered correctly: drives preview, code, and saving. */
   committed: StudioState
   error: string | null
+  /** Validation of present.custom, even while trying examples. Undefined until checked, null when valid. */
+  customError: string | null | undefined
+  example: { source: string; error: string | null } | undefined
   lastKey: string | null
   lastAt: number
 }
@@ -28,24 +31,29 @@ export function artworkSource(state: StudioState, library: ArtworkLibrary): stri
 }
 
 export function createHistory(state: StudioState, library: ArtworkLibrary): History {
-  const error = check(state, library)
+  const validation = check(state, library)
   // A restored draft that no longer renders still opens, over a working preview.
-  return { past: [], present: state, future: [], committed: error ? defaultState() : state, error, lastKey: null, lastAt: 0 }
+  return { past: [], present: state, future: [], committed: validation.error ? defaultState() : state, ...validation, lastKey: null, lastAt: 0 }
 }
 
-/** The last artwork validated, so edits that leave it alone do not parse it again. */
-let validated: { source: string; result: string | null } | null = null
+function check(state: StudioState, library: ArtworkLibrary, previous?: History) {
+  // Use the draft itself as the key so discarded pastes aren't retained by validation.
+  const customError = previous?.present.custom === state.custom ? previous.customError : undefined
+  const example = previous?.example
+  if (state.artwork === 'custom') {
+    const error = customError === undefined ? validateSvg(state.custom) : customError
+    return { customError: error, example, error }
+  }
 
-function check(state: StudioState, library: ArtworkLibrary): string | null {
-  if (state.artwork !== 'custom' && !library[state.artwork]) return 'This example could not be loaded. Choose another one or import your own SVG.'
-  const source = artworkSource(state, library)
-  if (validated?.source !== source) validated = { source, result: validateSvg(source) }
-  return validated.result
+  const source = library[state.artwork]
+  if (!source) return { customError, example, error: 'This example could not be loaded. Choose another one or import your own SVG.' }
+  const checked = example?.source === source ? example : { source, error: validateSvg(source) }
+  return { customError, example: checked, error: checked.error }
 }
 
 function settle(history: History, present: StudioState, library: ArtworkLibrary): History {
-  const error = check(present, library)
-  return { ...history, present, error, committed: error ? history.committed : present }
+  const validation = check(present, library, history)
+  return { ...history, present, ...validation, committed: validation.error ? history.committed : present }
 }
 
 export function historyReducer(library: ArtworkLibrary) {

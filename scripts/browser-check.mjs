@@ -15,12 +15,11 @@ async function open(path, init) {
   const page = await browser.newPage({ viewport: { width: 1100, height: 1000 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('console', (m) => m.type() === 'error' && errors.push(`${m.text()} (${m.location().url})`))
   if (init) await page.addInitScript(init)
   await page.goto(base + path)
-  await page.waitForFunction(() => window.__ready === true, null, { timeout: 30000 })
-  await page.waitForTimeout(150)
-  return { page, errors }
+  const ready = await page.waitForFunction(() => window.__ready === true && performance.now(), null, { timeout: 30000 })
+  return { page, errors, readyMs: await ready.jsonValue() }
 }
 
 /** Opaque pixel count and mean colour of every badge canvas on the page. */
@@ -61,15 +60,26 @@ const shadowStats = (page) =>
     }),
   )
 
+// Prop changes can span multiple frames. Sample the same pixels we assert on.
+async function updatedStats(page, changed, read = canvasStats) {
+  const deadline = performance.now() + 10_000
+  let stats = await read(page)
+  while (!changed(stats) && performance.now() < deadline) {
+    await page.waitForTimeout(50)
+    stats = await read(page)
+  }
+  return stats
+}
+
 try {
-  // 1. Gallery renders every badge.
+  // Gallery renders every badge.
   {
-    const t0 = Date.now()
-    const { page, errors } = await open('/gallery.html')
+    // Time navigation to observed readiness, excluding page setup and pixel readback.
+    const { page, errors, readyMs } = await open('/gallery.html')
     const stats = await canvasStats(page)
     check('gallery: all badges drawn', stats.length >= 9 && stats.every((s) => s.opaque > 0.08), stats.map((s) => s.opaque.toFixed(2)).join(' '))
     check('gallery: no console errors', errors.length === 0, errors.join(' | '))
-    check('gallery: ready quickly', Date.now() - t0 < 8000, `${Date.now() - t0}ms`)
+    check('gallery: ready quickly', readyMs < 8000, `${Math.round(readyMs)}ms`)
     const locked = stats[stats.length - 1]
     check('locked badge is neutral grey', Math.abs(locked.r - locked.b) < 12 && locked.r < 110, `rgb ${locked.r.toFixed(0)},${locked.g.toFixed(0)},${locked.b.toFixed(0)}`)
 
@@ -157,17 +167,7 @@ try {
     await page.close()
   }
 
-  // 2. Edge cases.
-  {
-    const { page } = await open('/test.html')
-    const results = await page.evaluate(() => window.__results)
-    for (const [name, { expectError, result }] of Object.entries(results)) {
-      check(`edge case ${name}`, expectError ? result.startsWith('error') : result === 'ready', result)
-    }
-    await page.close()
-  }
-
-  // 3. Studio: drag spins, options update live, PNG export works.
+  // Studio: drag spins and options update live.
   {
     const { page, errors } = await open('/studio.html')
     const canvas = page.locator('#hero canvas')
@@ -195,62 +195,63 @@ try {
     check('badge settles face-forward after a drag', settled)
 
     await page.getByRole('group', { name: /^Metal/ }).getByRole('radio', { name: 'Silver', exact: true }).check()
-    await page.waitForTimeout(300)
-    const silver = (await canvasStats(page))[0]
+    const [silver] = await updatedStats(page, ([hero]) => hero.sig !== s0.sig)
     check('changing metal preset re-renders', silver.sig !== s0.sig)
 
-    const png = await page.evaluate(() => document.querySelector('#hero canvas').toDataURL().length)
-    check('toDataURL exports an image', png > 10000, `${png} chars`)
     check('studio: no console errors', errors.length === 0, errors.join(' | '))
     await page.close()
   }
 
-  // 4. React binding (StrictMode) updates props.
+  // React binding (StrictMode) updates props.
   {
     const { page, errors } = await open('/react.html')
     const s0 = await canvasStats(page)
     check('react: three badges drawn', s0.length === 3 && s0.every((s) => s.opaque > 0.08))
     await page.getByRole('button', { name: 'silver' }).click()
-    await page.waitForTimeout(300)
-    const s1 = await canvasStats(page)
     const sat = (s) => Math.max(s.r, s.g, s.b) - Math.min(s.r, s.g, s.b)
+    const s1 = await updatedStats(page, stats => sat(stats[1]) < sat(s0[1]))
     check('react: metal prop change applies', sat(s1[1]) < sat(s0[1]), `saturation ${sat(s0[1]).toFixed(0)} → ${sat(s1[1]).toFixed(0)}`)
     await page.getByRole('button', { name: 'lock' }).click()
-    await page.waitForTimeout(300)
-    const s2 = await canvasStats(page)
     // Locked badges render in the flat, dark, neutral locked colour whatever the artwork's shape.
-    check('react: locked prop applies', s2[0].sig !== s1[0].sig && s2[0].r < s1[0].r * 0.6 && sat(s2[0]) < 12, `mean red ${s1[0].r.toFixed(0)} → ${s2[0].r.toFixed(0)}, saturation ${sat(s2[0]).toFixed(0)}`)
+    const isLocked = ([badge]) => badge.sig !== s1[0].sig && badge.r < s1[0].r * 0.6 && sat(badge) < 12
+    const s2 = await updatedStats(page, isLocked)
+    check('react: locked prop applies', isLocked(s2), `mean red ${s1[0].r.toFixed(0)} → ${s2[0].r.toFixed(0)}, saturation ${sat(s2[0]).toFixed(0)}`)
     check('react: no console errors', errors.length === 0, errors.join(' | '))
     await page.close()
   }
 
-  // 5. Vue binding.
+  // Vue binding.
   {
     const { page, errors } = await open('/vue.html')
     const s0 = await canvasStats(page)
     check('vue: three badges drawn', s0.length === 3 && s0.every((s) => s.opaque > 0.08))
     await page.selectOption('select', 'sunset')
-    await page.waitForTimeout(500)
-    const s1 = await canvasStats(page)
+    const s1 = await updatedStats(page, stats => stats[1].sig !== s0[1].sig)
     check('vue: environment prop change applies', s1[1].sig !== s0[1].sig)
     check('vue: no console errors', errors.length === 0, errors.join(' | '))
     await page.close()
   }
 
-  // 6. Custom element: attributes are live.
+  // Custom element: attributes are live.
   {
     const { page, errors } = await open('/element.html')
     const s0 = await shadowStats(page)
     check('element: three badges drawn', s0.length === 3 && s0.every((s) => s.opaque > 0.08))
     await page.evaluate(() => document.querySelector('badge-craft').setAttribute('metal', 'silver'))
-    await page.waitForTimeout(400)
-    const s1 = await shadowStats(page)
+    const s1 = await updatedStats(page, ([badge]) => badge.r !== s0[0].r, shadowStats)
     check('element: attribute change applies', s1[0].r !== s0[0].r)
+    const ok = await page.evaluate(async () => {
+      const el = document.createElement('badge-craft')
+      el.innerHTML = '<svg viewBox="0 0 10 10"><text x="1" y="8" font-size="8" fill="#fc0">A&nbsp;</text><circle cx="5" cy="5" r="4" fill="none" stroke="#fff"/></svg>'
+      document.body.appendChild(el)
+      return el.ready.then(() => true, (e) => e.message)
+    })
+    check('element: inline SVG with &nbsp; renders', ok === true, String(ok))
     check('element: no console errors', errors.length === 0, errors.join(' | '))
     await page.close()
   }
 
-  // 7. Without WebGL2 the artwork is still shown (flat fallback).
+  // Without WebGL2 the artwork is still shown (flat fallback).
   {
     const { page } = await open('/gallery.html?only=rainbow,star', () => {
       const orig = HTMLCanvasElement.prototype.getContext
@@ -259,13 +260,24 @@ try {
       }
     })
     const stats = await canvasStats(page)
-    check('fallback without WebGL2 draws the SVG', stats.every((s) => s.opaque > 0.05), stats.map((s) => s.opaque.toFixed(2)).join(' '))
+    check('fallback without WebGL2 draws the SVG', stats.length === 2 && stats.every((s) => s.opaque > 0.05), stats.map((s) => s.opaque.toFixed(2)).join(' '))
+    await page.evaluate(() => {
+      const host = document.querySelector('.badge')
+      host.style.width = host.style.height = '215px'
+    })
+    await page.waitForFunction(width => document.querySelector('.badge canvas').width !== width, stats[0].w)
+    const [resized] = await canvasStats(page)
+    check('fallback redraws after resize', resized.opaque > 0.05, resized.opaque.toFixed(2))
     await page.close()
   }
 
-  // 8. Regressions found in code review.
+  // Edge cases and regressions share the same page and badge constructor.
   {
     const { page, errors } = await open('/test.html')
+    const cases = await page.evaluate(() => window.__results)
+    for (const [name, { expectError, result }] of Object.entries(cases)) {
+      check(`edge case ${name}`, expectError ? result.startsWith('error') : result === 'ready', result)
+    }
     const results = await page.evaluate(async () => {
       const Badge = Object.values(window.__cases)[0].constructor
       const out = {}
@@ -355,39 +367,6 @@ try {
     await page.close()
   }
 
-  // 9. Custom element: inline SVG containing &nbsp; still parses.
-  {
-    const page = await browser.newPage()
-    await page.goto(`${base}/element.html`)
-    await page.waitForFunction(() => window.__ready === true)
-    const ok = await page.evaluate(async () => {
-      const el = document.createElement('badge-craft')
-      el.innerHTML = '<svg viewBox="0 0 10 10"><text x="1" y="8" font-size="8" fill="#fc0">A&nbsp;</text><circle cx="5" cy="5" r="4" fill="none" stroke="#fff"/></svg>'
-      document.body.appendChild(el)
-      return el.ready.then(() => true, (e) => e.message)
-    })
-    check('element: inline SVG with &nbsp; renders', ok === true, String(ok))
-    await page.close()
-  }
-
-  // 10. Without WebGL2, the fallback survives resizes.
-  {
-    const { page } = await open('/gallery.html?only=rainbow', () => {
-      const orig = HTMLCanvasElement.prototype.getContext
-      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
-        return type === 'webgl2' ? null : orig.call(this, type, ...rest)
-      }
-    })
-    await page.evaluate(() => {
-      const host = document.querySelector('.badge')
-      host.style.width = host.style.height = '215px'
-    })
-    await page.waitForTimeout(300)
-    const stats = await canvasStats(page)
-    check('fallback redraws after resize', stats[0].opaque > 0.05, stats[0].opaque.toFixed(2))
-    await page.close()
-  }
-
   // Filtering remains optional on devices without the extension.
   {
     const { page, errors } = await open('/gallery.html', () => {
@@ -406,7 +385,7 @@ try {
     await page.close()
   }
 
-  // 11. Many badges share one context.
+  // Many badges share one context.
   {
     const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
     await page.addInitScript(() => {

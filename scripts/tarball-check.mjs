@@ -82,13 +82,11 @@ const options: BadgeOptions = { svg: '<svg/>', metal: 'gold' };
 void [createBadge, ReactBadge, VueBadge, options];
 `)
   const tsc = join(root, 'node_modules/typescript/bin/tsc')
-  run(process.execPath, [tsc, '--noEmit', '--strict', '--skipLibCheck', '--module', 'NodeNext', '--target', 'ES2022', 'consumer.mts', 'consumer.cts'])
-  run(process.execPath, [tsc, '--noEmit', '--strict', '--skipLibCheck', '--module', 'ESNext', '--moduleResolution', 'Bundler', '--target', 'ES2022', 'consumer.mts'])
-  // The maintained examples must also work against installed declarations,
-  // independently of repository aliases that resolve browser imports to src.
+  // Compile the maintained examples and the consumer together in each
+  // resolution mode. Only NodeNext also consumes the CommonJS declarations.
   copyFileSync(join(installed, 'docs/examples.tsx'), join(temp, 'examples.tsx'))
-  for (const resolution of [['--module', 'NodeNext'], ['--module', 'ESNext', '--moduleResolution', 'Bundler']]) {
-    run(process.execPath, [tsc, '--noEmit', '--strict', '--skipLibCheck', '--target', 'ES2022', '--jsx', 'react-jsx', ...resolution, 'examples.tsx'])
+  for (const args of [['--module', 'NodeNext', 'consumer.cts'], ['--module', 'ESNext', '--moduleResolution', 'Bundler']]) {
+    run(process.execPath, [tsc, '--noEmit', '--strict', '--skipLibCheck', '--target', 'ES2022', '--jsx', 'react-jsx', ...args, 'consumer.mts', 'examples.tsx'])
   }
   console.log('✓ Published TypeScript declarations under NodeNext (ESM/CJS) and Bundler resolution')
   const artifacts = resolve(root, 'artifacts/release')

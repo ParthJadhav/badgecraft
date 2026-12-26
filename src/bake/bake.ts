@@ -52,6 +52,8 @@ export interface BakeInput {
 
 export interface BakeOutput {
   size: number
+  /** Any inset coverage left after applying the rim. */
+  hasInset: boolean
   surface: Float32Array
   albedo: Uint8Array
   weights: Uint8Array
@@ -400,5 +402,5 @@ export function bake(input: BakeInput): BakeOutput {
     }
   }
 
-  return { size, surface, albedo, weights, heightScale, coverage: covered / n }
+  return { size, surface, albedo, weights, heightScale, coverage: covered / n, hasInset }
 }
