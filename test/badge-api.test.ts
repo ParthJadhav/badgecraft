@@ -76,6 +76,27 @@ afterEach(() => {
 })
 
 describe('flat fallback lifecycle and exports', () => {
+  it.each(['float', 'shine'] as const)('redraws once for an update without continuing idle %s', async (idle) => {
+    const badge = createBadge({ idle, quality: 64 })
+    resizeCanvas(100)
+    await badge.ready
+    draw.mockClear()
+    vi.mocked(schedule).mockClear()
+    badge.update({ padding: 0.3 })
+    expect(schedule).toHaveBeenCalledWith(badge)
+    expect(badge.frame(1 / 60)).toBe(false)
+    expect(draw).toHaveBeenCalledOnce()
+    expect(draw.mock.calls[0].slice(1)).toEqual([30, 40, 40, 20])
+  })
+
+  it.each(['spin', 'glint'] as const)('does not request another frame for %s', async (motion) => {
+    const badge = createBadge()
+    resizeCanvas(100)
+    await badge.ready
+    badge[motion]()
+    expect(badge.frame(1 / 60)).toBe(false)
+  })
+
   it('skips hidden locked edits without losing a pending padding change', async () => {
     const badge = createBadge({ locked: true })
     resizeCanvas(100)
