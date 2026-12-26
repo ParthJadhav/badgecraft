@@ -85,6 +85,7 @@ function createElementClass(): CustomElementConstructor {
     private container: HTMLDivElement
     private extra: Partial<BadgeOptions> = {}
     private generatedLabel: string | null = null
+    private inlineSvg?: string
     private mutations: MutationObserver
     private readyResolve!: () => void
     private readyReject!: (error: Error) => void
@@ -104,8 +105,7 @@ function createElementClass(): CustomElementConstructor {
       root.append(style, this.container)
       // Inline <svg> children are the artwork; re-bake when they change.
       this.mutations = new MutationObserver((records) => {
-        // Host attributes already arrive via attributeChangedCallback.
-        if (records.some((r) => r.target !== this || r.type !== 'attributes')) this.sync()
+        if (this.invalidateInlineSvg(records)) this.sync()
       })
       this.ready.catch(() => {})
     }
@@ -134,6 +134,7 @@ function createElementClass(): CustomElementConstructor {
 
     disconnectedCallback(): void {
       this.mutations.disconnect()
+      this.inlineSvg = undefined
       // Defer so moving the element within the DOM doesn't rebuild it.
       queueMicrotask(() => {
         if (!this.isConnected && this.badge) {
@@ -163,8 +164,17 @@ function createElementClass(): CustomElementConstructor {
       return this.handle.toBlob(type, quality)
     }
 
+    private invalidateInlineSvg(records: MutationRecord[]): boolean {
+      // Host attributes already arrive via attributeChangedCallback.
+      if (!records.some((r) => r.target !== this || r.type !== 'attributes')) return false
+      this.inlineSvg = undefined
+      return true
+    }
+
     private sync(): void {
       if (!this.isConnected) return
+      // A host update can run before the observer delivers a same-turn SVG edit.
+      this.invalidateInlineSvg(this.mutations.takeRecords())
       this.mutations.disconnect()
       const observe = { childList: true, subtree: true, characterData: true, attributes: true }
       this.mutations.observe(this, observe)
@@ -209,11 +219,17 @@ function createElementClass(): CustomElementConstructor {
         }
       }
       Object.assign(out, this.extra)
-      if (out.svg === undefined) {
+      if (out.svg !== undefined) {
+        this.inlineSvg = undefined
+      } else if (this.inlineSvg !== undefined) {
+        out.svg = this.inlineSvg
+      } else {
         const inline = this.querySelector('svg') ?? template?.content.querySelector('svg')
         // XML serialisation: outerHTML would emit HTML entities (e.g. &nbsp;) that XML can't parse.
-        if (inline) out.svg = new XMLSerializer().serializeToString(inline)
-        else if (template) out.svg = template.innerHTML.trim() || undefined
+        if (inline) {
+          this.inlineSvg = new XMLSerializer().serializeToString(inline)
+          out.svg = this.inlineSvg
+        } else if (template) out.svg = template.innerHTML.trim() || undefined
       }
       if (out.svg === undefined) return null
       out.onReady = () => {

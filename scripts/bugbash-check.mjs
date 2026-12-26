@@ -378,6 +378,83 @@ try {
     const el = document.createElement('badge-craft'); el.setAttribute('src',art); document.body.append(el); await el.ready
     el.removeAttribute('src'); await wait(20); return !el.shadowRoot.querySelector('canvas')
   })
+  await check('host updates reuse the serialized inline SVG', async () => {
+    await import(srcBase + 'element/index.ts')
+    const el = document.createElement('badge-craft')
+    el.innerHTML = art.replace('<rect', '<title>A&nbsp;&amp;B</title><rect')
+    const svg = el.querySelector('svg')
+    const serialize = XMLSerializer.prototype.serializeToString
+    let calls = 0
+    XMLSerializer.prototype.serializeToString = function(node) {
+      if (node === svg) calls++
+      return serialize.call(this, node)
+    }
+    try {
+      document.body.append(el)
+      await el.ready
+      el.setAttribute('exposure', '1.2')
+      el.options = { metal: 'silver' }
+      return calls === 1 && el.badge.options.svg === serialize.call(new XMLSerializer(), svg)
+    } finally {
+      XMLSerializer.prototype.serializeToString = serialize
+    }
+  })
+  await check('custom element keeps inline and template SVG current across updates and reconnects', async () => {
+    await import(srcBase + 'element/index.ts')
+    for (const source of ['inline', 'template']) {
+      const el = document.createElement('badge-craft')
+      const markup = art.replace('<rect', '<title>First</title><rect')
+      el.innerHTML = source === 'template' ? `<template>${markup}</template>` : markup
+      const svg = () => (el.querySelector('template')?.content ?? el).querySelector('svg')
+      const checkSvg = (step, expected = new XMLSerializer().serializeToString(svg())) => {
+        if (el.badge?.options.svg !== expected) throw new Error(`${source} SVG mismatch after ${step}`)
+      }
+      document.body.append(el)
+      await el.ready
+
+      svg().querySelector('rect').setAttribute('fill', 'red')
+      el.setAttribute('exposure', '1.2')
+      checkSvg('same-turn attribute update')
+      svg().querySelector('title').firstChild.data = 'Second'
+      el.options = { exposure: 1.1 }
+      checkSvg('same-turn options update')
+      el.firstElementChild.replaceWith(el.firstElementChild.cloneNode(true))
+      svg().setAttribute('id', 'replacement')
+      el.removeAttribute('exposure')
+      checkSvg('replacement')
+      svg().setAttribute('id', 'observed')
+      await Promise.resolve()
+      checkSvg('editing the replacement')
+
+      el.options = { svg: art }
+      svg().setAttribute('id', 'overridden')
+      await Promise.resolve()
+      checkSvg('options override', art)
+      el.options = {}
+      checkSvg('clearing options')
+      el.setAttribute('src', art)
+      checkSvg('src override', art)
+      svg().setAttribute('id', 'under-src')
+      el.removeAttribute('src')
+      checkSvg('removing src')
+
+      el.remove()
+      svg().setAttribute('id', 'moved')
+      document.body.append(el)
+      checkSvg('same-turn move')
+      el.remove()
+      await Promise.resolve()
+      if (el.badge) return false
+      svg().setAttribute('id', 'reattached')
+      document.body.append(el)
+      checkSvg('reattachment')
+      svg().remove()
+      await Promise.resolve()
+      if (el.badge || el.shadowRoot.querySelector('canvas')) return false
+      el.remove()
+    }
+    return true
+  })
   await check('same-turn reconnect applies detached edits without replacing the canvas', async () => {
     await import(srcBase + 'element/index.ts')
     const el = document.createElement('badge-craft')
