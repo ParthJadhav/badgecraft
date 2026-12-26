@@ -75,6 +75,21 @@ afterEach(() => {
 })
 
 describe('flat fallback lifecycle and exports', () => {
+  it('skips hidden locked edits without losing a pending padding change', async () => {
+    const badge = createBadge({ locked: true })
+    resizeCanvas(100)
+    await badge.ready
+    draw.mockClear()
+    badge.update({ exposure: 2, pose: { yaw: 40 } })
+    badge.frame(1 / 60)
+    expect(draw).not.toHaveBeenCalled()
+    badge.update({ padding: 0.2 })
+    badge.update({ shadow: 0 })
+    badge.frame(1 / 60)
+    expect(draw).toHaveBeenCalledOnce()
+    expect(draw.mock.calls[0].slice(1)).toEqual([20, 35, 60, 30])
+  })
+
   it('waits for a positive canvas before reporting its initial draw', async () => {
     const badge = createBadge()
     const ready = vi.fn()

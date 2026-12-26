@@ -155,6 +155,13 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (next.render.interaction !== prev.render.interaction || next.render.locked !== prev.render.locked) {
       this.stopMotion()
       this.applyInteractionStyle()
+    } else if (prev.render.locked && next.render.locked &&
+        prev.render.padding === next.render.padding && prev.render.lockedColor === next.render.lockedColor) {
+      // The locked shader uses only the baked outline and its colour. New maps
+      // invalidate on arrival. Keep the clock and settling motion ticking
+      // without forcing a draw or clearing a pending one.
+      if (next.renderKey !== prev.renderKey) schedule(this)
+      return
     }
     if (next.renderKey !== prev.renderKey) this.invalidate()
   }
@@ -379,6 +386,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     const w = img.naturalWidth * scale
     const h = img.naturalHeight * scale
     this.ctx.drawImage(img, (width - w) / 2, (height - h) / 2, w, h)
+    this.dirty = false
     this.markReady()
   }
 
@@ -491,13 +499,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.pitch.x + this.yaw.x * 1e3 + this.shine * 1e7 !== before) this.dirty = true
     // Static redraws happen even off-screen (cheap, and nothing is blank when scrolled to);
     // continuous animation only runs while visible.
-    if (this.dirty) {
-      if (this.renderer) this.renderNow()
-      else {
-        this.paintFallback()
-        this.dirty = false
-      }
-    }
+    if (this.dirty) this.renderNow()
     return moving && this.visible
   }
 
