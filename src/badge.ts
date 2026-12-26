@@ -89,6 +89,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private visible = true
   private destroyed = false
   private dirty = true
+  private sampled = false
+  private canvasResets?: MutationObserver
   private isReady = false
   private resolveReady!: () => void
   private rejectReady!: (error: Error) => void
@@ -257,11 +259,24 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     }
     this.cleanups.push(() => ro.disconnect())
 
+    const restore = () => this.invalidate()
+    this.canvas.addEventListener('contextrestored', restore)
+    this.cleanups.push(() => this.canvas.removeEventListener('contextrestored', restore))
+
     if (typeof IntersectionObserver !== 'undefined') {
+      // Even assigning canvas.width to itself erases the bitmap without a layout resize.
+      this.canvasResets = new MutationObserver(() => { this.dirty = true })
+      this.canvasResets.observe(this.canvas, { attributeFilter: ['width', 'height'] })
+      this.cleanups.push(() => this.canvasResets?.disconnect())
+
       const io = new IntersectionObserver(
         (entries) => {
           this.visible = entries[entries.length - 1].isIntersecting
-          if (this.visible) this.invalidate()
+          if (!this.visible || this.destroyed) return
+          // Resume motion without repainting a settled canvas. An absolute sample
+          // temporarily replaces the live pose without changing the motion state.
+          if (this.sampled) this.dirty = true
+          schedule(this)
         },
         { rootMargin: '200px' },
       )
@@ -285,6 +300,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w
       this.canvas.height = h
+      this.canvasResets?.takeRecords() // We repaint our own resizes synchronously below.
       this.dirty = true
     }
     const wanted = this.targetMapSize()
@@ -462,6 +478,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       // First draws can synchronously call user code through onReady.
       scheduled && this.isReady,
     )
+    this.sampled = !!frame
     if (frame) return
     this.dirty = false
     this.markReady()
