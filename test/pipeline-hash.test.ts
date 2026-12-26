@@ -39,9 +39,38 @@ it('replaces a single entry on a same-length edit without scheduling another tim
   const edited = svg.replace('#abc', '#abd')
   const first = reliefMaps(svg, settings, 256)
   expect(reliefMaps(edited, settings, 256).key).toBe(`${hashString(edited)}:${hashString(stableStringify(settings))}:256`)
+  reliefMaps(edited, settings, 256)
+  expect(hashesOf(edited)).toHaveLength(1)
   expect(reliefMaps(svg, settings, 256).key).toBe(first.key)
   expect(hashesOf(svg)).toHaveLength(2)
   expect(vi.getTimerCount()).toBe(1)
+})
+
+it('backs off after consecutive same-length edits and resumes sharing when the artwork repeats', () => {
+  const edited = svg.replace('#abc', '#abd')
+  const last = svg.replace('#abc', '#abe')
+  for (const source of [svg, edited, last, last, last]) {
+    expect(reliefMaps(source, settings, 256).key).toBe(`${hashString(source)}:${hashString(stableStringify(settings))}:256`)
+  }
+  expect(hashesOf(last)).toHaveLength(2)
+  expect(vi.getTimerCount()).toBe(1)
+})
+
+it('clears the comparison backoff with the entry', () => {
+  for (const source of [svg, svg.replace('#abc', '#abd'), svg]) reliefMaps(source, settings, 256)
+  vi.advanceTimersByTime(0)
+  reliefMaps(svg, settings, 256)
+  reliefMaps(svg, settings, 256)
+  expect(hashesOf(svg)).toHaveLength(3)
+})
+
+it('still checks exact equality when two different sources produce the same hash', () => {
+  const edited = svg.replace('#abc', '#abd')
+  const collision = svg.replace('#abc', '#abe')
+  vi.mocked(util.hashString).mockImplementation((s) => hashString(s === collision ? svg : s))
+  for (const source of [svg, edited, svg, collision, svg]) reliefMaps(source, settings, 256)
+  expect(hashesOf(svg)).toHaveLength(3)
+  expect(hashesOf(collision)).toHaveLength(1)
 })
 
 it('skips retention and timers for small and oversized strings', () => {

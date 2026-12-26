@@ -34,16 +34,24 @@ const bakes = new PromiseLru<BakeOutput>({
 
 // ResizeObserver callbacks for a batch of mounts can have microtasks between
 // them. Share one exact source until a single timer clears the whole batch.
-let recentSource: { source: string; hash: string } | undefined
+let recentSource: { source: string; hash: string; misses: number } | undefined
 
 function sourceHash(source: string): string {
   // Skip cheap hashes and bound the retained string length in UTF-16 code units.
   if (source.length < 4096 || source.length > 2 * 1024 * 1024) return hashString(source)
-  if (recentSource?.source === source) return recentSource.hash
+  // One edit often starts a new run. After two same-length misses, avoid
+  // repeatedly scanning a long common prefix before hashing the whole string.
+  if (recentSource && recentSource.misses < 2 && recentSource.source === source) {
+    recentSource.misses = 0
+    return recentSource.hash
+  }
 
   const hash = hashString(source)
   if (!recentSource) setTimeout(() => { recentSource = undefined }, 0)
-  recentSource = { source, hash }
+  // Matching hashes only re-enable the exact comparison on the next request.
+  const misses = recentSource?.source.length === source.length && recentSource.hash !== hash
+    ? recentSource.misses + 1 : 0
+  recentSource = { source, hash, misses }
   return hash
 }
 
