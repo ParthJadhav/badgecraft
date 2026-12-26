@@ -306,6 +306,19 @@ try {
     b.toDataURL()
     return !!b.maps && !!b.env && b.maps.value.generation === renderer.generation && renderer.gl.getError() === renderer.gl.NO_ERROR
   })
+  await check('image changes invalidate immediately and equivalent images keep the current load', async () => {
+    const url = '/env/studio.hdr'
+    const b = make({ environment: url })
+    await b.ready
+    const token = b.envToken
+    b.update({ environment: { url, intensity: 1 } })
+    if (b.dirty || b.envToken !== token) return false
+    b.update({ environment: { url, intensity: 2 } })
+    if (!b.dirty || b.envToken !== token + 1) return false
+    b.toDataURL()
+    b.update({ environment: { url: url + '?other', intensity: 2 } })
+    return b.dirty && b.envToken === token + 2
+  })
   await check('context restore during environment download', async () => {
     const fetchOriginal = window.fetch
     window.fetch = async (...args) => {

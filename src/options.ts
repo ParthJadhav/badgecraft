@@ -152,7 +152,8 @@ export function resolveOptions(o: BadgeOptions): Resolved {
     bake,
     bakeKey: stableStringify(bake),
     render,
-    renderKey: stableStringify(render),
+    // Image URLs can be large data URLs. setOptions compares image environments separately.
+    renderKey: stableStringify(render.environment.kind === 'image' ? { ...render, environment: undefined } : render),
     quality,
   }
 }

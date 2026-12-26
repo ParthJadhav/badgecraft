@@ -53,6 +53,14 @@ describe('public numeric options', () => {
   })
 })
 
+it('keeps embedded image data out of the render key and preserves the texture cache key', () => {
+  const url = 'data:image/jpeg;base64,' + 'AAAA'.repeat(1024)
+  const image = resolveOptions({ svg: '', environment: { url, intensity: 2 } })
+  expect(image.render.environment.key).toBe(`url:${url}|2`)
+  expect(image.renderKey).not.toContain(url)
+  expect(image.renderKey).not.toBe(resolveOptions({ svg: '', environment: { url, intensity: 2 }, exposure: 2 }).renderKey)
+})
+
 it('normalizes malformed environment values and extreme rotations', async () => {
   const {resolveEnvironment} = await import('../src/environment')
   const out = resolveEnvironment({intensity: NaN, lights:[{azimuth:Infinity, elevation:NaN, size:NaN, intensity:-3, softness:Infinity}]})
