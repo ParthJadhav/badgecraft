@@ -14,7 +14,9 @@ export async function loadSvgSource(input: string | SVGElement): Promise<string>
     const meta = s.slice(0, comma)
     const body = decodeURIComponent(s.slice(comma + 1))
     if (!/;base64\s*$/i.test(meta)) return body
-    const bytes = Uint8Array.from(atob(body), (char) => char.charCodeAt(0))
+    const binary = atob(body)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   }
   const url = new URL(s, document.baseURI).href
