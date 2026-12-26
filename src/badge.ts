@@ -172,7 +172,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (next.bakeKey !== prev.bakeKey || this.options.svg !== prevSvg || next.quality !== prev.quality || needsLargerMaps) {
       this.rebuild()
     }
-    if (next.render.environment.key !== prev.render.environment.key) this.loadEnvironment()
+    if (next.render.environment.key !== prev.render.environment.key) this.loadEnvironment(true)
     if (next.render.interaction !== prev.render.interaction || next.render.locked !== prev.render.locked) {
       this.stopMotion()
       this.applyInteractionStyle()
@@ -339,10 +339,16 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     }
   }
 
-  private async loadEnvironment(): Promise<void> {
+  private async loadEnvironment(fromUpdate = false): Promise<void> {
     if (!this.renderer) return
     const token = ++this.envToken
     const env = this.resolved.render.environment
+    // Skip superseded updates before starting a download or filtering textures.
+    // Relative URLs need the current base URI and blob URLs can be revoked immediately.
+    if (fromUpdate && (env.kind === 'procedural' || /^https?:\/\//i.test(env.spec.url))) {
+      await Promise.resolve()
+      if (token !== this.envToken || this.destroyed) return
+    }
     try {
       const handle = await this.renderer.acquireEnvironment(env)
       if (token !== this.envToken || this.destroyed) {
