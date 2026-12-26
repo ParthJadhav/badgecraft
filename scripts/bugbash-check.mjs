@@ -383,6 +383,9 @@ try {
     const el = document.createElement('badge-craft')
     el.innerHTML = art.replace('<rect', '<title>A&nbsp;&amp;B</title><rect')
     const svg = el.querySelector('svg')
+    document.body.append(el)
+    await el.ready
+    el.setAttribute('exposure', '1.1')
     const serialize = XMLSerializer.prototype.serializeToString
     let calls = 0
     XMLSerializer.prototype.serializeToString = function(node) {
@@ -390,14 +393,41 @@ try {
       return serialize.call(this, node)
     }
     try {
-      document.body.append(el)
-      await el.ready
       el.setAttribute('exposure', '1.2')
       el.options = { metal: 'silver' }
-      return calls === 1 && el.badge.options.svg === serialize.call(new XMLSerializer(), svg)
+      return calls === 0 && el.badge.options.svg === serialize.call(new XMLSerializer(), svg)
     } finally {
       XMLSerializer.prototype.serializeToString = serialize
     }
+  })
+  await check('host updates pick up SVG property edits without mutation records', async () => {
+    await import(srcBase + 'element/index.ts')
+    for (const template of [false, true]) {
+      const el = document.createElement('badge-craft')
+      el.innerHTML = template ? `<template>${art}</template>` : art
+      document.body.append(el)
+      await el.ready
+      const svg = (el.querySelector('template')?.content ?? el).querySelector('svg')
+      const rect = svg.querySelector('rect')
+      const edits = [
+        () => rect.x.baseVal.value = 2,
+        () => svg.viewBox.baseVal.width = 24,
+        () => rect.className.baseVal = 'edited',
+        () => rect.width.baseVal.value = 16,
+        () => rect.transform.baseVal.appendItem(svg.createSVGTransform()),
+      ]
+      for (const [i, edit] of edits.entries()) {
+        el.options = {} // Warm the cache for the current markup before each edit.
+        edit()
+        if (i % 2) el.options = { exposure: 1.1 }
+        else el.setAttribute('exposure', String(1 + i / 10))
+        if (el.badge.options.svg !== new XMLSerializer().serializeToString(svg)) {
+          throw new Error(`Stale SVG after ${edit} (template=${template})`)
+        }
+      }
+      el.remove()
+    }
+    return true
   })
   await check('custom element keeps inline and template SVG current across updates and reconnects', async () => {
     await import(srcBase + 'element/index.ts')
@@ -412,6 +442,13 @@ try {
       document.body.append(el)
       await el.ready
 
+      // isEqualNode ignores attribute order. Pending records must still invalidate the XML.
+      el.options = {}
+      const rect = svg().querySelector('rect')
+      rect.removeAttribute('width')
+      rect.setAttribute('width', '20')
+      el.setAttribute('exposure', '1.1')
+      checkSvg('attribute reordering')
       svg().querySelector('rect').setAttribute('fill', 'red')
       el.setAttribute('exposure', '1.2')
       checkSvg('same-turn attribute update')

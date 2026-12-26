@@ -85,7 +85,7 @@ function createElementClass(): CustomElementConstructor {
     private container: HTMLDivElement
     private extra: Partial<BadgeOptions> = {}
     private generatedLabel: string | null = null
-    private inlineSvg?: string
+    private inlineSvg?: { xml: string; snapshot?: SVGSVGElement }
     private mutations: MutationObserver
     private readyResolve!: () => void
     private readyReject!: (error: Error) => void
@@ -171,6 +171,24 @@ function createElementClass(): CustomElementConstructor {
       return true
     }
 
+    private serializeInlineSvg(svg: SVGSVGElement): string {
+      // SVG baseVal edits can change the XML without queuing a mutation record.
+      const cached = this.inlineSvg
+      if (cached?.snapshot && svg.isEqualNode(cached.snapshot)) return cached.xml
+
+      // outerHTML would emit HTML entities (e.g. &nbsp;) that XML can't parse.
+      const xml = new XMLSerializer().serializeToString(svg)
+      this.inlineSvg = { xml }
+      // Only copy repeated inputs, and bound the extra DOM retained per badge.
+      // Nested template contents are outside the tree compared by isEqualNode.
+      if (cached?.xml === xml && xml.length <= 1024 * 1024 &&
+          svg.getElementsByTagName('*').length < 10_000 && !svg.querySelector('template')) {
+        // Import into an inert document to avoid upgrading custom elements.
+        this.inlineSvg.snapshot = document.implementation.createDocument(null, '').importNode(svg, true)
+      }
+      return xml
+    }
+
     private sync(): void {
       if (!this.isConnected) return
       // A host update can run before the observer delivers a same-turn SVG edit.
@@ -221,15 +239,10 @@ function createElementClass(): CustomElementConstructor {
       Object.assign(out, this.extra)
       if (out.svg !== undefined) {
         this.inlineSvg = undefined
-      } else if (this.inlineSvg !== undefined) {
-        out.svg = this.inlineSvg
       } else {
         const inline = this.querySelector('svg') ?? template?.content.querySelector('svg')
-        // XML serialisation: outerHTML would emit HTML entities (e.g. &nbsp;) that XML can't parse.
-        if (inline) {
-          this.inlineSvg = new XMLSerializer().serializeToString(inline)
-          out.svg = this.inlineSvg
-        } else if (template) out.svg = template.innerHTML.trim() || undefined
+        if (inline) out.svg = this.serializeInlineSvg(inline)
+        else if (template) out.svg = template.innerHTML.trim() || undefined
       }
       if (out.svg === undefined) return null
       out.onReady = () => {
