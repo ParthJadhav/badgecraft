@@ -55,6 +55,7 @@ export interface RenderSettings {
   materials: [ResolvedMaterial, ResolvedMaterial, ResolvedMaterial, ResolvedMaterial]
   environment: ResolvedEnvironment
   envRotation: number
+  pillowDepth: number | null
   thickness: number
   edge: number
   ao: number
@@ -148,6 +149,11 @@ const renderKey = recordKey<RenderSettings>({
 
 export function resolveOptions(o: BadgeOptions): Resolved {
   const r = { ...defaults.relief, ...withoutUndefined(o.relief ?? {}) }
+  const profile = profileKinds[r.profile] ?? 0
+  const depth = finiteOr(r.depth, defaults.relief.depth, 0.001, 0.5)
+  // Pillow skips wire sizing and uses the full depth at draw time. Give its
+  // identical maps one bake key, including across badges with different depths.
+  const pillow = profile === profileKinds.pillow
   const bake: BakeSettings = {
     prepare: {
       mode: o.mode ?? defaults.mode,
@@ -157,11 +163,11 @@ export function resolveOptions(o: BadgeOptions): Resolved {
       strokeColors: resolveMaterial(o.metal, 'metal').useSvgColor,
     },
     params: {
-      depth: finiteOr(r.depth, defaults.relief.depth, 0.001, 0.5),
+      depth: pillow ? defaults.relief.depth : depth,
       rim: finiteOr(o.rim, defaults.rim, 0, 0.3),
       fillHoles: o.fillHoles ?? defaults.fillHoles,
       floor: finiteOr(r.floor, defaults.relief.floor, 0, 0.95),
-      profile: profileKinds[r.profile] ?? 0,
+      profile,
       bevel: finiteOr(r.bevel, defaults.relief.bevel, 0.001, 0.5),
       edge: finiteOr(r.edge, defaults.relief.edge, 0.001, 0.2),
       enamelLevel: finiteOr(r.enamelLevel, defaults.relief.enamelLevel, 0, 1),
@@ -180,6 +186,7 @@ export function resolveOptions(o: BadgeOptions): Resolved {
     ],
     environment: resolveEnvironment(o.environment),
     envRotation: ((finiteOr(o.environmentRotation, 0) % 360) * Math.PI) / 180,
+    pillowDepth: pillow ? depth : null,
     thickness: finiteOr(r.thickness, defaults.relief.thickness, 0, 0.5),
     edge: bake.params.edge,
     ao: finiteOr(r.ao, defaults.relief.ao, 0, 1),

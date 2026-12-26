@@ -102,6 +102,9 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private renderer: Renderer | null
   private maps: Lease<BadgeTextures> | null = null
   private mapParams?: BakeParams
+  // Keep the displayed depth with its maps while replacement artwork loads.
+  private mapToken = 0
+  private pillowDepth: number | null = null
   private mapSize = 0
   private pendingSize = 0
   private env: Lease<EnvTextures> | null = null
@@ -203,6 +206,12 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     const needsLargerMaps = next.quality === 'auto' && next.render.padding !== prev.render.padding && outgrows(this.targetMapSize(), this.mapSize)
     if (next.bakeKey !== prev.bakeKey || this.options.svg !== prevSvg || next.quality !== prev.quality || needsLargerMaps) {
       this.rebuild()
+    } else if (next.render.pillowDepth !== prev.render.pillowDepth) {
+      // Re-read mutable elements and retry a failed load. An in-flight bake
+      // will pick up the latest depth when its maps become current.
+      if (typeof this.options.svg !== 'string') this.rebuild()
+      else if (this.mapToken === this.bakeToken) this.pillowDepth = next.render.pillowDepth
+      else if (!this.pendingSize) this.rebuild()
     }
     const before = prev.render.environment
     const after = next.render.environment
@@ -377,8 +386,14 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       }
       const settings = this.resolved.bake
       const maps = reliefMaps(source, settings, size)
-      if (this.maps?.key === maps.key) return
-      if (this.maps && this.mapParams && maps.matchesInstalled(this.maps.key, this.mapParams, this.maps.value)) return
+      if (this.maps && (this.maps.key === maps.key || (this.mapParams && maps.matchesInstalled(this.maps.key, this.mapParams, this.maps.value)))) {
+        this.mapToken = token
+        if (this.pillowDepth !== this.resolved.render.pillowDepth) {
+          this.pillowDepth = this.resolved.render.pillowDepth
+          this.invalidate()
+        }
+        return
+      }
       if (this.baking >= MAX_BAKES) {
         this.queued = true
         return
@@ -399,6 +414,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       this.maps = handle
       this.mapParams = settings.params
       this.mapSize = size
+      this.mapToken = token
+      this.pillowDepth = this.resolved.render.pillowDepth
       this.invalidate()
     } catch (error) {
       if (token === this.bakeToken) this.fail(error)
@@ -514,6 +531,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         width: this.canvas.width,
         height: this.canvas.height,
         maps: this.maps.value,
+        depth: this.pillowDepth ?? this.maps.value.heightScale,
         env: this.env.value,
         materials: s.materials,
         pitch: ((frame ? 0 : this.pitch.x) + (s.locked ? 0 : pose.pitch)) * rad,

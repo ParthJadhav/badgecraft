@@ -54,7 +54,9 @@ Without `onError`, failures are logged with `console.error`.
 object; `update({ relief: { depth: 0.06 } })` resets other relief overrides to their
 defaults. `setOptions(all)` replaces all options and therefore resets omitted
 options to defaults. Both methods return immediately. Material and pose changes
-can reuse baked maps; artwork, frame and sculpting changes require a bake.
+can reuse baked maps. Changing only `relief.depth` also reuses the maps when
+`relief.profile` stays `'pillow'`. Other profiles use depth to shape the maps
+and require a new bake, as do changes to artwork or frame.
 Changing an environment may also load and filter a new environment.
 
 After `await badge.ready`, call `badge.renderFrame({ pitch: 0, yaw: 45, roll: 0 }, signal)`
