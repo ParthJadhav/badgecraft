@@ -1,7 +1,17 @@
+import type { ScheduledDraw } from './render/renderer'
+
 /** One requestAnimationFrame loop for every badge on the page. */
 export interface FrameTask {
   /** Advance by `dt` seconds. Return true to keep receiving frames. */
   frame(dt: number, now: number): boolean
+}
+
+// The WebGL drawing buffer is only reusable within this synchronous loop.
+export let drawBatch: { previous?: ScheduledDraw } | undefined
+
+/** Detach any in-progress draw too, in case drawing re-entered the renderer. */
+export function resetDrawBatch(): void {
+  if (drawBatch) drawBatch = {}
 }
 
 const active = new Set<FrameTask>()
@@ -24,19 +34,25 @@ function tick(now: number): void {
   const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60
   last = now
   rescheduled.clear()
-  for (const task of [...active]) {
-    // Earlier callbacks can destroy or unschedule another task in this batch.
-    if (!active.has(task)) continue
-    let keep = false
-    try {
-      keep = task.frame(dt, now)
-    } catch (error) {
-      console.error(error)
+  drawBatch = {}
+  try {
+    for (const task of [...active]) {
+      // Earlier callbacks can destroy or unschedule another task in this batch.
+      if (!active.has(task)) continue
+      let keep = false
+      try {
+        keep = task.frame(dt, now)
+      } catch (error) {
+        resetDrawBatch()
+        console.error(error)
+      }
+      if (!keep && !rescheduled.has(task)) active.delete(task)
     }
-    if (!keep && !rescheduled.has(task)) active.delete(task)
+  } finally {
+    drawBatch = undefined
+    rescheduled.clear()
+    ticking = false
   }
-  rescheduled.clear()
-  ticking = false
   if (active.size > 0) raf = requestAnimationFrame(tick)
   else last = 0
 }
@@ -51,6 +67,7 @@ export function schedule(task: FrameTask): void {
 }
 
 export function unschedule(task: FrameTask): void {
+  resetDrawBatch()
   active.delete(task)
   rescheduled.delete(task)
 }

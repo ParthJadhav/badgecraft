@@ -363,6 +363,72 @@ try {
     const p = b.canvas.getContext('2d').getImageData(50,50,1,1).data
     return p[2] > 200 && p[0] < 10
   }, true)
+  await check('only adjacent identical scheduled draws share a WebGL pass', async () => {
+    const { schedule } = await import(srcBase + 'scheduler.ts')
+    const badges = Array.from({ length: 5 }, () => make({ interaction: 'none' }))
+    // Match test.html so shrinking the shared surface can't split the first run.
+    for (const b of badges) b.host.style.width = b.host.style.height = '150px'
+    await Promise.all(badges.map(b => b.ready))
+    await nextFrame()
+    const gl = badges[0].renderer.gl
+    const clear = gl.clear.bind(gl)
+    let passes = 0
+    gl.clear = mask => { passes++; clear(mask) }
+    // Chrome can change 2D downsampling after getImageData. Give independent
+    // draws matching readback histories, including the first read on each canvas.
+    const controls = badges.map(b => b.canvas.cloneNode().getContext('2d'))
+    const read = ctx => ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height).data
+    const split = 2
+    let tick = 0
+    const checkFrame = async (expected, change, interrupt) => {
+      const before = gl.canvas.width
+      tick++
+      passes = 0
+      for (const b of badges) {
+        // A skipped copy must fail even when the previous frame looked identical.
+        b.ctx.clearRect(0, 0, b.canvas.width, b.canvas.height)
+        b.invalidate()
+        if (b === badges[split - 1] && interrupt) schedule({ frame() { interrupt(b); return false } })
+      }
+      change?.(badges[2])
+      await new Promise(requestAnimationFrame)
+      if (passes !== expected) throw new Error(`expected ${expected} passes, got ${passes}`)
+      const after = gl.canvas.width
+      for (const [index, b] of badges.entries()) {
+        // Reproduce the same backing size on both sides of a mid-tick resize.
+        const width = index < split ? before : after
+        if (gl.canvas.width !== width) gl.canvas.width = width
+        const target = b.ctx
+        const scheduled = read(target)
+        // Independently draw the exact current motion state, including shine.
+        const control = controls[index]
+        control.clearRect(0, 0, b.canvas.width, b.canvas.height)
+        b.ctx = control
+        try { b.renderNow() } finally { b.ctx = target }
+        const direct = read(control)
+        if (!direct.some(x => x)) throw new Error(`blank direct draw at tick ${tick}, badge ${index}`)
+        if (scheduled.length !== direct.length) throw new Error('canvas size mismatch')
+        const byte = scheduled.findIndex((x, i) => x !== direct[i])
+        if (byte !== -1) throw new Error(`RGBA mismatch at tick ${tick}, badge ${index}, byte ${byte}: ${scheduled[byte]} vs ${direct[byte]}`)
+      }
+      if (passes !== expected + badges.length) throw new Error('direct draw reused a pass')
+    }
+    await checkFrame(1)
+    await checkFrame(1)
+    await checkFrame(3, b => b.update({ metal: 'copper' }))
+    await checkFrame(1, b => b.update({ metal: 'gold' }))
+    // Even a direct draw of the same pose must break the scheduled sequence.
+    await checkFrame(3, null, b => b.renderFrame(b.resolved.render.pose))
+    await checkFrame(3, null, b => b.toDataURL())
+    await checkFrame(2, null, b => { b.renderer.canvas.width += 128 })
+    // An unavailable drawing buffer must disable sharing until it recovers.
+    Object.defineProperty(gl, 'drawingBufferWidth', { configurable: true, value: 0 })
+    await checkFrame(badges.length)
+    delete gl.drawingBufferWidth
+    await checkFrame(1)
+    await checkFrame(3, b => b.glint())
+    return gl.getError() === gl.NO_ERROR
+  })
   await check('context restore rebuilds textures', async () => {
     const b = make(); await b.ready
     const renderer = b.renderer

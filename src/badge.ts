@@ -425,7 +425,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (!this.destroyed) schedule(this)
   }
 
-  private renderNow(frame?: RenderSettings['pose']): void {
+  private renderNow(frame?: RenderSettings['pose'], scheduled = false): void {
     const r = this.renderer
     if (!r) {
       this.paintFallback()
@@ -459,6 +459,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         shine: frame ? 0 : this.shine,
       },
       this.ctx,
+      // First draws can synchronously call user code through onReady.
+      scheduled && this.isReady,
     )
     if (frame) return
     this.dirty = false
@@ -529,7 +531,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.pitch.x + this.yaw.x * 1e3 + this.shine * 1e7 !== before) this.dirty = true
     // Static redraws happen even off-screen (cheap, and nothing is blank when scrolled to);
     // continuous animation only runs while visible.
-    if (this.dirty) this.renderNow()
+    if (this.dirty) this.renderNow(undefined, true)
     return moving && this.visible
   }
 
