@@ -10,8 +10,9 @@ import type { BadgeOptions, BadgecraftHandle } from './types'
 import { clamp } from './util'
 
 const MAX_PIXELS = 2048
-/** Bakes one badge may have in flight. Later changes wait, and only the newest of them is baked. */
-const MAX_BAKES = 2
+// Count the whole pipeline, including rasterization and texture upload. Short overlaps
+// can keep the workers fed, but a longer queue makes the last edit wait behind stale work.
+const MAX_BAKES = 8
 /** Yaw speed (degrees/s) above which a released drag keeps spinning freely before settling. */
 const COAST_MIN_SPEED = 120
 
@@ -66,10 +67,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   private env: Lease<EnvTextures> | null = null
   private fallbackImage: HTMLImageElement | null = null
   private bakeToken = 0
-  /** The newest rebuild whose outcome is settled: shown, already on screen, or failed. */
-  private settledToken = 0
   private baking = 0
-  /** The newest rebuild is waiting for one of the bakes in flight to finish. */
+  /** Only the latest options need a bake when a slot opens. */
   private queued = false
   private envToken = 0
   private visible = true
@@ -290,9 +289,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     if (this.canvas.width <= 0 && this.resolved.quality === 'auto') return
     const size = this.targetMapSize()
     this.pendingSize = size
-    const { svg } = this.options
     try {
-      const source = await loadSvgSource(svg)
+      const source = await loadSvgSource(this.options.svg)
       if (token !== this.bakeToken || this.destroyed) return
       if (!this.renderer) {
         const image = await this.loadFallback(source)
@@ -302,10 +300,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         return
       }
       const maps = reliefMaps(source, this.resolved.bake, size)
-      if (this.maps?.key === maps.key) {
-        this.settledToken = token
-        return
-      }
+      if (this.maps?.key === maps.key) return
       if (this.baking >= MAX_BAKES) {
         this.queued = true
         return
@@ -318,32 +313,19 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         this.baking--
         if (this.queued) this.rebuild()
       }
-      if (!this.canShow(token, svg)) {
+      if (token !== this.bakeToken || this.destroyed) {
         this.renderer.releaseBadgeTextures(handle)
         return
       }
       if (this.maps) this.renderer.releaseBadgeTextures(this.maps)
       this.maps = handle
       this.mapSize = size
-      this.settledToken = token
       this.invalidate()
     } catch (error) {
-      if (token === this.bakeToken) {
-        this.settledToken = token
-        this.fail(error)
-      }
+      if (token === this.bakeToken) this.fail(error)
     } finally {
       if (token === this.bakeToken && !this.queued) this.pendingSize = 0
     }
-  }
-
-  /**
-   * Superseded maps are still shown while newer ones bake, so the badge follows a dragged slider.
-   * They never replace newer maps, bring back earlier artwork, or stand in for the first image.
-   */
-  private canShow(token: number, svg: BadgeOptions['svg']): boolean {
-    if (this.destroyed || token < this.settledToken) return false
-    return token === this.bakeToken || (this.isReady && svg === this.options.svg)
   }
 
   private async loadEnvironment(): Promise<void> {

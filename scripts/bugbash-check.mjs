@@ -373,24 +373,30 @@ try {
     const c = make({svg:art.replace('20 10','40 40')}); await c.ready
     return key === c.maps.key
   })
-  await check('a slider drag keeps at most two bakes in flight, moves the preview and ends on the last step', async () => {
-    const b = make({ quality: 512 }); await b.ready
-    let inFlight = 0, peak = 0
-    const post = Worker.prototype.postMessage
-    Worker.prototype.postMessage = function(...args) {
-      peak = Math.max(peak, ++inFlight)
-      this.addEventListener('message', () => inFlight--, { once: true })
-      return post.apply(this, args)
+  await check('a burst skips superseded bakes without canceling another badge’s shared textures', async () => {
+    const at = i => ({ quality: 256, relief: { depth: i / 1000 } })
+    const b = make(at(1)); await b.ready
+    const renderer = b.renderer
+    const acquire = renderer.acquireBadgeTextures
+    // Hold completed acquisitions so the burst fills every slot even on fast workers.
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    const started = []
+    renderer.acquireBadgeTextures = async function(...args) {
+      const job = acquire.apply(this, args)
+      started.push(job)
+      const lease = await job
+      await gate
+      return lease
     }
-    const shown = new Set()
-    const step = async (i) => { b.update({ relief: { depth: i / 1000 } }); await wait(4); shown.add(b.maps.key) }
-    let last = 0
-    while (last < 30 || (shown.size < 3 && last < 400)) await step(++last)
-    Worker.prototype.postMessage = post
-    // Shares its cache key with a bake that may still be running for the first badge.
-    const same = make({ quality: 512, relief: { depth: last / 1000 } }); await same.ready
+    for (let i = 2; i <= 30; i++) { b.update(at(i)); await wait(0) }
+    renderer.acquireBadgeTextures = acquire
+    const other = make(at(2)); await other.ready
+    const shared = other.maps.value === (await started[0]).value
+    release()
     while (b.pendingSize) await wait(10)
-    return peak >= 1 && peak <= 2 && shown.size >= 3 && b.maps.value === same.maps.value
+    const last = make(at(30)); await last.ready
+    return started.length === 8 && shared && b.maps.value === last.maps.value
   })
   await check('a slider drag settles on its last step when workers are blocked', async () => {
     window.Worker = class { constructor() { throw new Error('blocked') } }

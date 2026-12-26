@@ -70,14 +70,12 @@ dedicated badge with fixed artwork and lighting for multi-frame exports.
 
 `toDataURL(type?, quality?)` and `toBlob(type?, quality?)` snapshot the current
 canvas. Wait for initial `ready` before exporting. An update that requires
-asynchronous work can leave the previous image visible until the work finishes.
-During a quick series of updates, such as a slider drag, the badge shows some of
-the steps and skips the rest, and always ends on the newest. The initial `ready`
-promise does not wait for an update or a pending environment load. `toBlob` can
-reject if canvas encoding throws; it can resolve to null if the browser cannot
-encode the image. Exported dimensions are canvas backing dimensions, not CSS
-dimensions. The `quality` method argument controls browser image encoding; the
-`quality` **option** controls relief maps.
+asynchronous work can leave the previous image visible until the work finishes;
+the initial `ready` promise does not wait for that update or a pending environment
+load. `toBlob` can reject if canvas encoding throws; it can resolve to null if the
+browser cannot encode the image. Exported dimensions
+are canvas backing dimensions, not CSS dimensions. The `quality` method argument
+controls browser image encoding; the `quality` **option** controls relief maps.
 
 `destroy()` is idempotent, removes the owned canvas, disconnects observers and
 listeners, and releases per-instance references to shared resources. Destruction
