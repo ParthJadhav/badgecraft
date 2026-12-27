@@ -193,9 +193,13 @@ try {
     } else if (format === 'element' || format === 'html') await transform(code.match(/<script type="module">([\s\S]*)<\/script>/)[1], { loader: 'js' })
     else await transform(code, { loader: 'js' })
   }
+  const previousNotice = await page.$('#action-status .toast')
   await copyCode.click()
   await copiedButton.waitFor()
-  await page.waitForFunction(() => document.querySelector('#action-status').textContent.startsWith('Code copied'))
+  await page.waitForFunction((previous) => {
+    const notice = document.querySelector('#action-status .toast')
+    return notice !== previous && notice?.textContent.startsWith('Code copied')
+  }, previousNotice)
   check('clipboard matches the selected framework code', await page.evaluate(() => navigator.clipboard.readText()) === codeByFormat.vanilla)
 
   await page.locator('#tab-react').click()
