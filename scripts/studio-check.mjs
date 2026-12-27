@@ -45,7 +45,10 @@ try {
   await ready(page)
   check('every gallery example links to the Studio', await page.getByRole('link', { name: /^Customize .* in the Studio$/ }).count() === 12)
   await page.screenshot({ path: `${artifactDir}/landing.png`, fullPage: true })
-  await page.getByRole('link', { name: 'Customize Apple in the Studio' }).click()
+  const appleLink = page.getByRole('link', { name: 'Customize Apple in the Studio' })
+  const appleUrl = await appleLink.evaluate((link) => link.href)
+  const googleUrl = await page.getByRole('link', { name: 'Customize Google in the Studio' }).evaluate((link) => link.href)
+  await appleLink.click()
   await ready(page)
   check('gallery link restores the complete material recipe', await radio(page, 'metal', 'silver').isChecked() && await radio(page, 'base', 'obsidian').isChecked() && await radio(page, 'frame', 'circle').isChecked() && await radio(page, 'artwork', 'apple').isChecked())
   check('gallery link is cleared so a reload restores the draft', !page.url().includes('sample='))
@@ -232,6 +235,56 @@ try {
   await saved(page)
   await page.reload(); await ready(page)
   check('reload restores imported artwork and material settings', await page.locator('[name=custom]').inputValue() === artwork && await radio(page, 'metal', 'brushed-gold').isChecked())
+  await page.goto(appleUrl); await ready(page)
+  await saved(page)
+  const previewStatus = await page.locator('.save-state').textContent()
+  await page.reload(); await ready(page)
+  check('previewing a gallery recipe preserves the custom draft', await page.locator('[name=custom]').inputValue() === artwork && await radio(page, 'metal', 'brushed-gold').isChecked())
+  check('an untouched gallery recipe is labeled as a preview', /preview/i.test(previewStatus))
+
+  // Older Studio versions saved SVGs with an incorrect namespace.
+  const wrongNamespace = '<svg xmlns="urn:wrong"><circle r="5"/></svg>'
+  const restoreInvalidDraft = async () => {
+    await page.evaluate((custom) => {
+      const key = 'badgecraft.studio.v2'
+      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), artwork: 'custom', custom }))
+    }, wrongNamespace)
+    await page.reload(); await ready(page)
+    await page.locator('#artwork-error').waitFor({ state: 'visible' })
+  }
+  await restoreInvalidDraft()
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('a fallback preview never replaces a restored invalid draft', await page.locator('[name=custom]').inputValue() === wrongNamespace && await radio(page, 'metal', 'brushed-gold').isChecked())
+  await page.getByRole('button', { name: 'Edit SVG code' }).click()
+  await page.locator('[name=custom]').fill(artwork)
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('repairing a restored SVG saves the draft with its settings', await page.locator('[name=custom]').inputValue() === artwork && await radio(page, 'metal', 'brushed-gold').isChecked())
+
+  await page.goto(appleUrl); await ready(page)
+  await page.getByRole('button', { name: 'Get code' }).click()
+  await page.keyboard.press('Escape')
+  await page.locator('#svg-file').setInputFiles({
+    name: 'wrong-namespace.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from(wrongNamespace),
+  })
+  await page.locator('#artwork-error').waitFor({ state: 'visible' })
+  await saved(page)
+  check('an invalid SVG namespace leaves Apple in preview', await page.locator('.stage-name').textContent() === 'Apple')
+  await page.reload(); await ready(page)
+  check('dismissing code and importing an invalid SVG preserves the custom draft', await page.locator('[name=custom]').inputValue() === artwork)
+
+  await page.goto(appleUrl); await ready(page)
+  await page.locator('#svg-file').setInputFiles({ name: 'not-art.txt', mimeType: 'text/plain', buffer: Buffer.from('no') })
+  await page.locator('#artwork-error').waitFor({ state: 'visible' })
+  await page.getByText('Paste SVG code').click()
+  await page.locator('[name=custom]').fill('<svg><broken>')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('rejected imports and undoing invalid SVG leave the draft intact', await page.locator('[name=custom]').inputValue() === artwork)
+
   const previousPreview = await page.locator('#hero canvas').evaluate((canvas) => canvas.toDataURL())
   const paste = page.getByRole('button', { name: 'Edit SVG code' })
   check('the paste field starts closed', await paste.getAttribute('aria-expanded') === 'false' && !(await page.locator('[name=custom]').isVisible()))
@@ -290,7 +343,29 @@ try {
   await saved(page)
   await page.reload(); await ready(page)
   check('reset clears imported artwork after reload', await page.locator('[name=custom]').count() === 1 && await page.locator('[name=custom]').inputValue() === '' && await radio(page, 'artwork', 'google').isChecked())
+
+  await restoreInvalidDraft()
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await page.getByText('Paste SVG code').click()
+  await page.locator('[name=custom]').fill('<svg><broken>')
+  await page.locator('#artwork-error').waitFor({ state: 'visible' })
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('invalid input after Reset does not restore a discarded invalid draft', await radio(page, 'artwork', 'google').isChecked() && await page.locator('[name=custom]').inputValue() === '')
   await page.screenshot({ path: `${artifactDir}/studio.png` })
+  await page.goto(appleUrl); await ready(page)
+  await page.getByText('Materials', { exact: true }).click()
+  await choose(page, 'Metal', 'Copper')
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('editing a gallery recipe saves it as the new draft', await radio(page, 'artwork', 'apple').isChecked() && await radio(page, 'metal', 'copper').isChecked())
+
+  await page.goto(googleUrl); await ready(page)
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('Reset saves an unchanged Google gallery preview over the previous draft', await radio(page, 'artwork', 'google').isChecked() && await radio(page, 'metal', 'gold').isChecked())
+
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload(); await ready(page)
   check('mobile Studio has no horizontal overflow', await page.evaluate(() => document.documentElement.scrollWidth === innerWidth))
