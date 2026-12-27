@@ -47,6 +47,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
   const reducer = useMemo(() => historyReducer(library), [library])
   const [history, dispatch] = useReducer(reducer, start.state, (state) => createHistory(state, library))
   const { present, committed, error } = history
+  const preview = start.fromLink && !history.hasEdited
   const [storageOk, setStorageOk] = useState(start.storageOk)
   const [notice, setNotice] = useState<Notice | null>(start.message ? { id: 0, text: start.message } : null)
   const [codeOpen, setCodeOpen] = useState(false)
@@ -139,6 +140,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
 
   // Save the last draft that rendered correctly.
   useEffect(() => {
+    if (preview) return
     const timer = setTimeout(() => {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(committed))
@@ -147,7 +149,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
       }
     }, 250)
     return () => clearTimeout(timer)
-  }, [committed])
+  }, [committed, preview])
 
   useEffect(() => {
     if (!notice) return
@@ -173,7 +175,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
     notify('Reset to the starting badge.', true)
   }
 
-  const saveLabel = !storageOk ? 'Not saved: browser storage is blocked' : pending ? 'Fix the artwork to save' : 'Saved on this device'
+  const saveLabel = !storageOk ? 'Not saved: browser storage is blocked' : pending ? 'Fix the artwork to save' : preview ? 'Preview · Edit to save' : 'Saved on this device'
   const blocked = pending || Boolean(error)
 
   return (
@@ -193,7 +195,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
           </button>
           <button type="button" className="btn btn-ghost topbar-reset" onClick={reset}>Reset</button>
           <span className={storageOk && !pending ? 'save-state' : 'save-state is-warning'} role="status">
-            {storageOk && !pending && <CheckIcon width={13} height={13} />}
+            {storageOk && !pending && !preview && <CheckIcon width={13} height={13} />}
             <span>{saveLabel}</span>
           </span>
         </div>

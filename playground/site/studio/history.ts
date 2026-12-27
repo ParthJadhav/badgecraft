@@ -11,6 +11,8 @@ export interface History {
   future: StudioState[]
   /** The latest state whose artwork rendered correctly: drives preview, code, and saving. */
   committed: StudioState
+  /** Stays true across undo and redo once a valid edit has been made. */
+  hasEdited: boolean
   error: string | null
   /** Validation of present.custom, even while trying examples. Undefined until checked, null when valid. */
   customError: string | null | undefined
@@ -33,7 +35,7 @@ export function artworkSource(state: StudioState, library: ArtworkLibrary): stri
 export function createHistory(state: StudioState, library: ArtworkLibrary): History {
   const validation = check(state, library)
   // A restored draft that no longer renders still opens, over a working preview.
-  return { past: [], present: state, future: [], committed: validation.error ? defaultState() : state, ...validation, lastKey: null, lastAt: 0 }
+  return { past: [], present: state, future: [], committed: validation.error ? defaultState() : state, hasEdited: false, ...validation, lastKey: null, lastAt: 0 }
 }
 
 function check(state: StudioState, library: ArtworkLibrary, previous?: History) {
@@ -53,7 +55,10 @@ function check(state: StudioState, library: ArtworkLibrary, previous?: History) 
 
 function settle(history: History, present: StudioState, library: ArtworkLibrary): History {
   const validation = check(present, library, history)
-  return { ...history, present, ...validation, committed: validation.error ? history.committed : present }
+  const committed = validation.error ? history.committed : present
+  const hasEdited = history.hasEdited || (committed !== history.committed &&
+    (Object.keys(committed) as (keyof StudioState)[]).some((key) => committed[key] !== history.committed[key]))
+  return { ...history, present, ...validation, committed, hasEdited }
 }
 
 export function historyReducer(library: ArtworkLibrary) {
