@@ -5,6 +5,8 @@ import { CheckIcon, CloseIcon, CopyIcon } from '../shared/icons'
 import { ButtonLabel } from './controls'
 import { codeFormats, generateCode, type CodeFormat, type StudioState } from './model'
 
+type CopyTarget = { what: 'code' | 'install'; text: string }
+
 interface CodeDialogProps {
   open: boolean
   state: StudioState
@@ -17,8 +19,10 @@ export function CodeDialog({ open, state, source, onClose, notify }: CodeDialogP
   const dialog = useRef<HTMLDialogElement>(null)
   const pre = useRef<HTMLPreElement>(null)
   const [format, setFormat] = useState<CodeFormat>('react')
-  const [copied, setCopied] = useState<string | null>(null)
+  const [copied, setCopied] = useState<CopyTarget | null>(null)
+  const pending = useRef<CopyTarget | null>(null)
   const code = useMemo(() => (open ? generateCode(state, source, format) : ''), [open, state, source, format])
+  const codeCopied = copied?.what === 'code' && copied.text === code
   const current = codeFormats.find((item) => item.id === format) ?? codeFormats[0]
 
   useEffect(() => {
@@ -29,14 +33,24 @@ export function CodeDialog({ open, state, source, onClose, notify }: CodeDialogP
   }, [open])
 
   useEffect(() => {
+    if (pending.current?.what === 'code') pending.current = null
+    setCopied(previous => previous?.what === 'code' ? null : previous)
+  }, [code])
+
+  useEffect(() => {
     if (!copied) return
     const timer = setTimeout(() => setCopied(null), 1800)
     return () => clearTimeout(timer)
   }, [copied])
 
-  const copy = async (text: string, what: string, fallback?: HTMLElement | null) => {
-    if (await copyText(text, fallback)) {
-      setCopied(what)
+  const copy = async (text: string, what: CopyTarget['what'], fallback?: HTMLElement | null) => {
+    const target = { what, text }
+    pending.current = target
+    const success = await copyText(text, fallback)
+    if (pending.current !== target) return
+    pending.current = null
+    if (success) {
+      setCopied(target)
       notify(what === 'code' ? 'Code copied. It includes your artwork and settings.' : 'Install command copied.')
     } else notify('Clipboard unavailable. The code is selected: press ⌘C or Ctrl+C.')
   }
@@ -67,7 +81,7 @@ export function CodeDialog({ open, state, source, onClose, notify }: CodeDialogP
             <div className="install-line">
               <code>{current.install}</code>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => copy(current.install ?? '', 'install')} aria-label="Copy install command">
-                {copied === 'install' ? <CheckIcon /> : <CopyIcon />}
+                {copied?.what === 'install' && copied.text === current.install ? <CheckIcon /> : <CopyIcon />}
               </button>
             </div>
           ) : (
@@ -80,8 +94,8 @@ export function CodeDialog({ open, state, source, onClose, notify }: CodeDialogP
             <div className="code-file-head">
               <span>{current.file}</span>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => copy(code, 'code', pre.current)}>
-                {copied === 'code' ? <CheckIcon /> : <CopyIcon />}
-                <ButtonLabel labels={['Copy code', 'Copied']} current={copied === 'code' ? 'Copied' : 'Copy code'} />
+                {codeCopied ? <CheckIcon /> : <CopyIcon />}
+                <ButtonLabel labels={['Copy code', 'Copied']} current={codeCopied ? 'Copied' : 'Copy code'} />
               </button>
             </div>
             <pre ref={pre} className="code" id="code" tabIndex={0} aria-label="Generated code">{code}</pre>

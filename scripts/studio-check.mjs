@@ -169,11 +169,19 @@ try {
   check('file import selects custom artwork', await page.locator('[name=custom]').inputValue() === artwork)
   check('imported file name labels the preview', await page.locator('.stage-name').textContent() === 'triangle.svg')
   const codeByFormat = {}
+  const copyCode = page.getByRole('button', { name: 'Copy code', exact: true })
+  const copiedButton = page.getByRole('button', { name: 'Copied', exact: true })
   await page.getByRole('button', { name: 'Get code' }).click()
   for (const [format, tab] of Object.entries(codeFormats)) {
     await page.getByRole('tab', { name: tab, exact: true }).click()
+    if (format === 'vue') check('Vue immediately restores Copy code after copying React', await copyCode.isVisible())
     const code = await page.locator('#code').textContent()
     codeByFormat[format] = code
+    if (format === 'react' || format === 'vue') {
+      await copyCode.click()
+      await copiedButton.waitFor()
+      check(`${tab} confirms the exact displayed code was copied`, await page.evaluate(() => navigator.clipboard.readText()) === code)
+    }
     check(`${format} code contains the actual artwork`, code.includes('M50 5 95 90H5z') && !code.includes('<svg …>'))
     if (format === 'html') check('plain HTML needs no install step', await page.getByText(/^No install needed/).isVisible())
     if (format === 'react') await transform(code, { loader: 'tsx' })
@@ -185,9 +193,26 @@ try {
     } else if (format === 'element' || format === 'html') await transform(code.match(/<script type="module">([\s\S]*)<\/script>/)[1], { loader: 'js' })
     else await transform(code, { loader: 'js' })
   }
-  await page.getByRole('button', { name: 'Copy code', exact: true }).click()
+  await copyCode.click()
+  await copiedButton.waitFor()
   await page.waitForFunction(() => document.querySelector('#action-status').textContent.startsWith('Code copied'))
   check('clipboard matches the selected framework code', await page.evaluate(() => navigator.clipboard.readText()) === codeByFormat.vanilla)
+
+  await page.locator('#tab-react').click()
+  check('returning to React does not revive Copied', await copyCode.isVisible())
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => new Promise(resolve => { window.finishCopy = resolve })
+  })
+  await copyCode.click()
+  await page.locator('#tab-vue').click()
+  await page.locator('#tab-react').click()
+  await page.evaluate(() => {
+    delete navigator.clipboard.writeText
+    window.finishCopy()
+    delete window.finishCopy
+  })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  check('a delayed copy stays dismissed after switching away and back', await copyCode.isVisible())
   await page.keyboard.press('Escape')
 
   // Exercise the generated recipe against the distributable in production mode.
