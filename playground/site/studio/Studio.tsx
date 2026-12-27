@@ -47,7 +47,9 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
   const reducer = useMemo(() => historyReducer(library), [library])
   const [history, dispatch] = useReducer(reducer, start.state, (state) => createHistory(state, library))
   const { present, committed, error } = history
-  const preview = start.fromLink && !history.hasEdited
+  const pending = present !== committed
+  // A fallback for an invalid restored draft is also just a preview.
+  const preview = !history.hasEdited && (start.fromLink || pending)
   const [storageOk, setStorageOk] = useState(start.storageOk)
   const [notice, setNotice] = useState<Notice | null>(start.message ? { id: 0, text: start.message } : null)
   const [codeOpen, setCodeOpen] = useState(false)
@@ -59,7 +61,6 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
   const notify = useCallback((text: string, undo = false) => setNotice((previous) => ({ id: (previous?.id ?? 0) + 1, text, undo })), [])
   const edit: Edit = useCallback((patch, key) => dispatch({ type: 'edit', patch, key, at: performance.now() }), [])
   const source = artworkSource(committed, library)
-  const pending = present !== committed
 
   const importFile = useCallback(async (file: File | undefined) => {
     if (!file) return

@@ -241,12 +241,29 @@ try {
   check('previewing a gallery recipe preserves the custom draft', await page.locator('[name=custom]').inputValue() === artwork && await radio(page, 'metal', 'brushed-gold').isChecked())
   check('an untouched gallery recipe is labeled as a preview', /preview/i.test(previewStatus))
 
+  // Older Studio versions saved SVGs with an incorrect namespace.
+  const wrongNamespace = '<svg xmlns="urn:wrong"><circle r="5"/></svg>'
+  await page.evaluate((custom) => {
+    const key = 'badgecraft.studio.v2'
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), custom }))
+  }, wrongNamespace)
+  await page.reload(); await ready(page)
+  await page.locator('#artwork-error').waitFor({ state: 'visible' })
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('a fallback preview never replaces a restored invalid draft', await page.locator('[name=custom]').inputValue() === wrongNamespace && await radio(page, 'metal', 'brushed-gold').isChecked())
+  await page.getByRole('button', { name: 'Edit SVG code' }).click()
+  await page.locator('[name=custom]').fill(artwork)
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('repairing a restored SVG saves the draft with its settings', await page.locator('[name=custom]').inputValue() === artwork && await radio(page, 'metal', 'brushed-gold').isChecked())
+
   await page.goto(appleUrl); await ready(page)
   await page.getByRole('button', { name: 'Get code' }).click()
   await page.keyboard.press('Escape')
   await page.locator('#svg-file').setInputFiles({
     name: 'wrong-namespace.svg', mimeType: 'image/svg+xml',
-    buffer: Buffer.from('<svg xmlns="urn:wrong"><circle r="5"/></svg>'),
+    buffer: Buffer.from(wrongNamespace),
   })
   await page.locator('#artwork-error').waitFor({ state: 'visible' })
   await saved(page)
