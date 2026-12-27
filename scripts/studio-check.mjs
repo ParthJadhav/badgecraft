@@ -169,11 +169,19 @@ try {
   check('file import selects custom artwork', await page.locator('[name=custom]').inputValue() === artwork)
   check('imported file name labels the preview', await page.locator('.stage-name').textContent() === 'triangle.svg')
   const codeByFormat = {}
+  const copyCode = page.getByRole('button', { name: 'Copy code', exact: true })
+  const copiedButton = page.getByRole('button', { name: 'Copied', exact: true })
   await page.getByRole('button', { name: 'Get code' }).click()
   for (const [format, tab] of Object.entries(codeFormats)) {
     await page.getByRole('tab', { name: tab, exact: true }).click()
+    if (format === 'vue') check('Vue immediately restores Copy code after copying React', await copyCode.isVisible())
     const code = await page.locator('#code').textContent()
     codeByFormat[format] = code
+    if (format === 'react' || format === 'vue') {
+      await copyCode.click()
+      await copiedButton.waitFor()
+      check(`${tab} confirms the exact displayed code was copied`, await page.evaluate(() => navigator.clipboard.readText()) === code)
+    }
     check(`${format} code contains the actual artwork`, code.includes('M50 5 95 90H5z') && !code.includes('<svg …>'))
     if (format === 'html') check('plain HTML needs no install step', await page.getByText(/^No install needed/).isVisible())
     if (format === 'react') await transform(code, { loader: 'tsx' })
@@ -185,9 +193,64 @@ try {
     } else if (format === 'element' || format === 'html') await transform(code.match(/<script type="module">([\s\S]*)<\/script>/)[1], { loader: 'js' })
     else await transform(code, { loader: 'js' })
   }
-  await page.getByRole('button', { name: 'Copy code', exact: true }).click()
-  await page.waitForFunction(() => document.querySelector('#action-status').textContent.startsWith('Code copied'))
+  const previousNotice = await page.$('#action-status .toast')
+  await copyCode.click()
+  await copiedButton.waitFor()
+  await page.waitForFunction((previous) => {
+    const notice = document.querySelector('#action-status .toast')
+    return notice !== previous && notice?.textContent.startsWith('Code copied')
+  }, previousNotice)
   check('clipboard matches the selected framework code', await page.evaluate(() => navigator.clipboard.readText()) === codeByFormat.vanilla)
+
+  await page.locator('#tab-react').click()
+  check('returning to React does not revive Copied', await copyCode.isVisible())
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => new Promise(resolve => { window.finishCopy = resolve })
+  })
+  await copyCode.click()
+  await page.locator('#tab-vue').click()
+  await page.locator('#tab-react').click()
+  await page.evaluate(() => {
+    delete navigator.clipboard.writeText
+    window.finishCopy()
+    delete window.finishCopy
+  })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  check('a delayed copy stays dismissed after switching away and back', await copyCode.isVisible())
+  const install = page.getByRole('button', { name: 'Copy install command' })
+  const installCopyIcon = install.locator('svg rect')
+  await install.click()
+  await installCopyIcon.waitFor({ state: 'detached' })
+  const delayNextCopy = () => page.evaluate(() => {
+    navigator.clipboard.writeText = text => new Promise(resolve => {
+      delete navigator.clipboard.writeText
+      window.finishCopy = async () => {
+        await navigator.clipboard.writeText(text)
+        resolve()
+      }
+    })
+  })
+  const finishCopy = () => page.evaluate(async () => {
+    await window.finishCopy()
+    delete window.finishCopy
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+  await delayNextCopy()
+  await copyCode.click()
+  await page.locator('#tab-vue').click()
+  check('install stays confirmed while the React copy is pending', !await installCopyIcon.isVisible())
+  await finishCopy()
+  check('the delayed React copy replaces the install command', await page.evaluate(() => navigator.clipboard.readText()) === codeByFormat.react)
+  check('the completed React copy clears the install checkmark without confirming Vue', await installCopyIcon.isVisible() && await copyCode.isVisible())
+
+  await delayNextCopy()
+  await install.click()
+  await copyCode.click()
+  await copiedButton.waitFor()
+  check('Vue code reaches the clipboard before the delayed install command', await page.evaluate(() => navigator.clipboard.readText()) === codeByFormat.vue)
+  await finishCopy()
+  check('the delayed install command replaces Vue code', await page.evaluate(() => navigator.clipboard.readText()) === await page.locator('.install-line code').textContent())
+  check('only the install command stays confirmed after it finishes last', !await installCopyIcon.isVisible() && await copyCode.isVisible())
   await page.keyboard.press('Escape')
 
   // Exercise the generated recipe against the distributable in production mode.
