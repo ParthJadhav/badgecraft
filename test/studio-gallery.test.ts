@@ -12,7 +12,7 @@ const recipe = defaultState('apple')
 beforeEach(() => {
   vi.stubGlobal('DOMParser', class {
     parseFromString(source: string) {
-      return { querySelector: () => source.endsWith('</svg>') ? null : {}, documentElement: { localName: 'svg' } }
+      return { querySelector: () => source.endsWith('</svg>') ? null : {}, documentElement: { localName: 'svg', namespaceURI: source.match(/xmlns="([^"]+)"/)?.[1] } }
     }
   })
 })
@@ -35,6 +35,12 @@ it('keeps gallery autosave off through rejected imports, invalid SVG and undo', 
   expect(history).toMatchObject({ hasEdited: false, committed: recipe })
   history = reduce(history, { type: 'undo' })
   expect(history).toMatchObject({ hasEdited: false, error: null, committed: recipe })
+})
+
+it('keeps a gallery preview uncommitted when an import has the wrong SVG namespace', () => {
+  const custom = '<svg xmlns="urn:wrong"><circle r="5"/></svg>'
+  const history = reduce(createHistory(recipe, library), { type: 'edit', key: 'import', at: 0, patch: { artwork: 'custom', custom } })
+  expect(history).toMatchObject({ hasEdited: false, committed: recipe, error: expect.stringContaining('could not be read') })
 })
 
 it('enables gallery autosave on the first real change and keeps it on across history navigation', () => {

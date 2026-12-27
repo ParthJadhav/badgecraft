@@ -9,7 +9,7 @@ import { maskPasses, type MaskPass } from '../bake/masks'
 import { defaults } from '../options'
 import type { BadgeMode, MaterialSlot } from '../types'
 
-const SVG_NS = 'http://www.w3.org/2000/svg'
+export const SVG_NS = 'http://www.w3.org/2000/svg'
 const XLINK_NS = 'http://www.w3.org/1999/xlink'
 
 const SHAPES = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'textPath', 'image'])

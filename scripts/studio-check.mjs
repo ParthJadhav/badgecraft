@@ -242,6 +242,19 @@ try {
   check('an untouched gallery recipe is labeled as a preview', /preview/i.test(previewStatus))
 
   await page.goto(appleUrl); await ready(page)
+  await page.getByRole('button', { name: 'Get code' }).click()
+  await page.keyboard.press('Escape')
+  await page.locator('#svg-file').setInputFiles({
+    name: 'wrong-namespace.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="urn:wrong"><circle r="5"/></svg>'),
+  })
+  await page.locator('#artwork-error').waitFor({ state: 'visible' })
+  await saved(page)
+  check('an invalid SVG namespace leaves Apple in preview', await page.locator('.stage-name').textContent() === 'Apple')
+  await page.reload(); await ready(page)
+  check('dismissing code and importing an invalid SVG preserves the custom draft', await page.locator('[name=custom]').inputValue() === artwork)
+
+  await page.goto(appleUrl); await ready(page)
   await page.locator('#svg-file').setInputFiles({ name: 'not-art.txt', mimeType: 'text/plain', buffer: Buffer.from('no') })
   await page.locator('#artwork-error').waitFor({ state: 'visible' })
   await page.getByText('Paste SVG code').click()

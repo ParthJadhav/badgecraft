@@ -12,7 +12,7 @@ it('validates SVG copied from HTML with its missing namespaces declared', () => 
   vi.stubGlobal('DOMParser', class {
     parseFromString(source: string) {
       parsed.push(source)
-      return { querySelector: () => null, documentElement: { localName: 'svg' } }
+      return { querySelector: () => null, documentElement: { localName: 'svg', namespaceURI: 'http://www.w3.org/2000/svg' } }
     }
   })
   const body = '<defs><circle id="a" cx="5" cy="5" r="4"/></defs><use xlink:href="#a"/></svg>'
@@ -38,7 +38,7 @@ describe('Studio edits', () => {
     vi.stubGlobal('DOMParser', class {
       parseFromString(source: string) {
         parsed.push(source)
-        return { querySelector: () => source.endsWith('</svg>') ? null : {}, documentElement: { localName: 'svg' } }
+        return { querySelector: () => source.endsWith('</svg>') ? null : {}, documentElement: { localName: 'svg', namespaceURI: 'http://www.w3.org/2000/svg' } }
       }
     })
   })
