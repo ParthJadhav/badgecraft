@@ -217,22 +217,36 @@ try {
   const installCopyIcon = install.locator('svg rect')
   await install.click()
   await installCopyIcon.waitFor({ state: 'detached' })
-  await page.evaluate(() => {
+  const delayNextCopy = () => page.evaluate(() => {
     navigator.clipboard.writeText = text => new Promise(resolve => {
-      window.finishCopy = () => resolve(navigator.clipboard.writeText(text))
+      delete navigator.clipboard.writeText
+      window.finishCopy = async () => {
+        await navigator.clipboard.writeText(text)
+        resolve()
+      }
     })
   })
+  const finishCopy = () => page.evaluate(async () => {
+    await window.finishCopy()
+    delete window.finishCopy
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+  await delayNextCopy()
   await copyCode.click()
   await page.locator('#tab-vue').click()
   check('install stays confirmed while the React copy is pending', !await installCopyIcon.isVisible())
-  await page.evaluate(async () => {
-    delete navigator.clipboard.writeText
-    await window.finishCopy()
-    delete window.finishCopy
-  })
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await finishCopy()
   check('the delayed React copy replaces the install command', await page.evaluate(() => navigator.clipboard.readText()) === codeByFormat.react)
   check('the completed React copy clears the install checkmark without confirming Vue', await installCopyIcon.isVisible() && await copyCode.isVisible())
+
+  await delayNextCopy()
+  await install.click()
+  await copyCode.click()
+  await copiedButton.waitFor()
+  check('Vue code reaches the clipboard before the delayed install command', await page.evaluate(() => navigator.clipboard.readText()) === codeByFormat.vue)
+  await finishCopy()
+  check('the delayed install command replaces Vue code', await page.evaluate(() => navigator.clipboard.readText()) === await page.locator('.install-line code').textContent())
+  check('only the install command stays confirmed after it finishes last', !await installCopyIcon.isVisible() && await copyCode.isVisible())
   await page.keyboard.press('Escape')
 
   // Exercise the generated recipe against the distributable in production mode.

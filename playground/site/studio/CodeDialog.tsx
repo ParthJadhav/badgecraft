@@ -20,7 +20,7 @@ export function CodeDialog({ open, state, source, onClose, notify }: CodeDialogP
   const pre = useRef<HTMLPreElement>(null)
   const [format, setFormat] = useState<CodeFormat>('react')
   const [copied, setCopied] = useState<CopyTarget | null>(null)
-  const pending = useRef<CopyTarget | null>(null)
+  const codeRevision = useRef(0)
   const code = useMemo(() => (open ? generateCode(state, source, format) : ''), [open, state, source, format])
   const codeCopied = copied?.what === 'code' && copied.text === code
   const current = codeFormats.find((item) => item.id === format) ?? codeFormats[0]
@@ -33,7 +33,7 @@ export function CodeDialog({ open, state, source, onClose, notify }: CodeDialogP
   }, [open])
 
   useEffect(() => {
-    if (pending.current?.what === 'code') pending.current = null
+    codeRevision.current++
     setCopied(previous => previous?.what === 'code' ? null : previous)
   }, [code])
 
@@ -44,16 +44,15 @@ export function CodeDialog({ open, state, source, onClose, notify }: CodeDialogP
   }, [copied])
 
   const copy = async (text: string, what: CopyTarget['what'], fallback?: HTMLElement | null) => {
-    const target = { what, text }
-    pending.current = target
+    const revision = codeRevision.current
     const success = await copyText(text, fallback)
-    if (pending.current !== target) {
-      if (success && what === 'code') setCopied(previous => previous?.what === 'install' ? null : previous)
+    if (what === 'code' && revision !== codeRevision.current) {
+      // A stale write can replace the clipboard, but must never revive a confirmation.
+      if (success) setCopied(previous => previous?.text === text ? previous : null)
       return
     }
-    pending.current = null
     if (success) {
-      setCopied(target)
+      setCopied({ what, text })
       notify(what === 'code' ? 'Code copied. It includes your artwork and settings.' : 'Install command copied.')
     } else notify('Clipboard unavailable. The code is selected: press ⌘C or Ctrl+C.')
   }
