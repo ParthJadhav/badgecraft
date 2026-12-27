@@ -213,6 +213,26 @@ try {
   })
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   check('a delayed copy stays dismissed after switching away and back', await copyCode.isVisible())
+  const install = page.getByRole('button', { name: 'Copy install command' })
+  const installCopyIcon = install.locator('svg rect')
+  await install.click()
+  await installCopyIcon.waitFor({ state: 'detached' })
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = text => new Promise(resolve => {
+      window.finishCopy = () => resolve(navigator.clipboard.writeText(text))
+    })
+  })
+  await copyCode.click()
+  await page.locator('#tab-vue').click()
+  check('install stays confirmed while the React copy is pending', !await installCopyIcon.isVisible())
+  await page.evaluate(async () => {
+    delete navigator.clipboard.writeText
+    await window.finishCopy()
+    delete window.finishCopy
+  })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  check('the delayed React copy replaces the install command', await page.evaluate(() => navigator.clipboard.readText()) === codeByFormat.react)
+  check('the completed React copy clears the install checkmark without confirming Vue', await installCopyIcon.isVisible() && await copyCode.isVisible())
   await page.keyboard.press('Escape')
 
   // Exercise the generated recipe against the distributable in production mode.

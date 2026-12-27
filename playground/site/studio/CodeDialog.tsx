@@ -47,7 +47,10 @@ export function CodeDialog({ open, state, source, onClose, notify }: CodeDialogP
     const target = { what, text }
     pending.current = target
     const success = await copyText(text, fallback)
-    if (pending.current !== target) return
+    if (pending.current !== target) {
+      if (success && what === 'code') setCopied(previous => previous?.what === 'install' ? null : previous)
+      return
+    }
     pending.current = null
     if (success) {
       setCopied(target)
