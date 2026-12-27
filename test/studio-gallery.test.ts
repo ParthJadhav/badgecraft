@@ -43,6 +43,12 @@ it('keeps a gallery preview uncommitted when an import has the wrong SVG namespa
   expect(history).toMatchObject({ hasEdited: false, committed: recipe, error: expect.stringContaining('could not be read') })
 })
 
+it('enables autosave when Reset matches the Google gallery preview', () => {
+  const preview = createHistory(defaultState('google'), library)
+  const reset = reduce(preview, { type: 'replace', state: defaultState() })
+  expect(reset).toMatchObject({ hasEdited: true, committed: defaultState(), error: null })
+})
+
 it('keeps Reset eligible to save after malformed input when the restored draft was invalid', () => {
   const custom = '<svg xmlns="urn:wrong"><circle r="5"/></svg>'
   let history = createHistory({ ...defaultState(), artwork: 'custom', custom }, library)

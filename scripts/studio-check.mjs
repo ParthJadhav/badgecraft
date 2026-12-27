@@ -47,6 +47,7 @@ try {
   await page.screenshot({ path: `${artifactDir}/landing.png`, fullPage: true })
   const appleLink = page.getByRole('link', { name: 'Customize Apple in the Studio' })
   const appleUrl = await appleLink.evaluate((link) => link.href)
+  const googleUrl = await page.getByRole('link', { name: 'Customize Google in the Studio' }).evaluate((link) => link.href)
   await appleLink.click()
   await ready(page)
   check('gallery link restores the complete material recipe', await radio(page, 'metal', 'silver').isChecked() && await radio(page, 'base', 'obsidian').isChecked() && await radio(page, 'frame', 'circle').isChecked() && await radio(page, 'artwork', 'apple').isChecked())
@@ -358,6 +359,12 @@ try {
   await saved(page)
   await page.reload(); await ready(page)
   check('editing a gallery recipe saves it as the new draft', await radio(page, 'artwork', 'apple').isChecked() && await radio(page, 'metal', 'copper').isChecked())
+
+  await page.goto(googleUrl); await ready(page)
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('Reset saves an unchanged Google gallery preview over the previous draft', await radio(page, 'artwork', 'google').isChecked() && await radio(page, 'metal', 'gold').isChecked())
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload(); await ready(page)
