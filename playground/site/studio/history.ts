@@ -53,11 +53,11 @@ function check(state: StudioState, library: ArtworkLibrary, previous?: History) 
   return { customError, example: checked, error: checked.error }
 }
 
-function settle(history: History, present: StudioState, library: ArtworkLibrary): History {
+function settle(history: History, present: StudioState, library: ArtworkLibrary, baseline = history.committed): History {
   const validation = check(present, library, history)
   const committed = validation.error ? history.committed : present
   const hasEdited = history.hasEdited || (committed !== history.committed &&
-    (Object.keys(committed) as (keyof StudioState)[]).some((key) => committed[key] !== history.committed[key]))
+    (Object.keys(committed) as (keyof StudioState)[]).some((key) => committed[key] !== baseline[key]))
   return { ...history, present, ...validation, committed, hasEdited }
 }
 
@@ -72,7 +72,8 @@ export function historyReducer(library: ArtworkLibrary) {
         return { ...settle(history, present, library), past, future: [], lastKey: action.key, lastAt: action.at }
       }
       case 'replace':
-        return { ...settle(history, action.state, library), past: [...history.past, history.present].slice(-LIMIT), future: [], lastKey: null }
+        // Reset discards the current draft even when its fallback already shows the default.
+        return { ...settle(history, action.state, library, history.present), past: [...history.past, history.present].slice(-LIMIT), future: [], lastKey: null }
       case 'reject':
         return { ...history, error: action.error }
       case 'undo': {

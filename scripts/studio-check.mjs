@@ -243,12 +243,15 @@ try {
 
   // Older Studio versions saved SVGs with an incorrect namespace.
   const wrongNamespace = '<svg xmlns="urn:wrong"><circle r="5"/></svg>'
-  await page.evaluate((custom) => {
-    const key = 'badgecraft.studio.v2'
-    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), custom }))
-  }, wrongNamespace)
-  await page.reload(); await ready(page)
-  await page.locator('#artwork-error').waitFor({ state: 'visible' })
+  const restoreInvalidDraft = async () => {
+    await page.evaluate((custom) => {
+      const key = 'badgecraft.studio.v2'
+      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), artwork: 'custom', custom }))
+    }, wrongNamespace)
+    await page.reload(); await ready(page)
+    await page.locator('#artwork-error').waitFor({ state: 'visible' })
+  }
+  await restoreInvalidDraft()
   await saved(page)
   await page.reload(); await ready(page)
   check('a fallback preview never replaces a restored invalid draft', await page.locator('[name=custom]').inputValue() === wrongNamespace && await radio(page, 'metal', 'brushed-gold').isChecked())
@@ -339,6 +342,15 @@ try {
   await saved(page)
   await page.reload(); await ready(page)
   check('reset clears imported artwork after reload', await page.locator('[name=custom]').count() === 1 && await page.locator('[name=custom]').inputValue() === '' && await radio(page, 'artwork', 'google').isChecked())
+
+  await restoreInvalidDraft()
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await page.getByText('Paste SVG code').click()
+  await page.locator('[name=custom]').fill('<svg><broken>')
+  await page.locator('#artwork-error').waitFor({ state: 'visible' })
+  await saved(page)
+  await page.reload(); await ready(page)
+  check('invalid input after Reset does not restore a discarded invalid draft', await radio(page, 'artwork', 'google').isChecked() && await page.locator('[name=custom]').inputValue() === '')
   await page.screenshot({ path: `${artifactDir}/studio.png` })
   await page.goto(appleUrl); await ready(page)
   await page.getByText('Materials', { exact: true }).click()

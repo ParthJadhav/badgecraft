@@ -43,6 +43,15 @@ it('keeps a gallery preview uncommitted when an import has the wrong SVG namespa
   expect(history).toMatchObject({ hasEdited: false, committed: recipe, error: expect.stringContaining('could not be read') })
 })
 
+it('keeps Reset eligible to save after malformed input when the restored draft was invalid', () => {
+  const custom = '<svg xmlns="urn:wrong"><circle r="5"/></svg>'
+  let history = createHistory({ ...defaultState(), artwork: 'custom', custom }, library)
+  expect(history).toMatchObject({ hasEdited: false, committed: defaultState(), error: expect.any(String) })
+  history = reduce(history, { type: 'replace', state: defaultState() })
+  history = reduce(history, { type: 'edit', key: 'custom', at: 0, patch: { artwork: 'custom', custom: '<svg><broken>' } })
+  expect(history).toMatchObject({ hasEdited: true, committed: defaultState(), error: expect.any(String) })
+})
+
 it('enables gallery autosave on the first real change and keeps it on across history navigation', () => {
   let history = createHistory(recipe, library)
   history = reduce(history, { type: 'edit', key: 'metal', at: 0, patch: { metal: recipe.metal } })
