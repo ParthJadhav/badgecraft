@@ -959,6 +959,29 @@ try {
     host.style.height = '240px'
     await nextFrame()
     await checkSize(120, 240)
+
+    // The canvas attributes stay unchanged throughout each axis swap.
+    b.canvas.style.writingMode = 'inherit'
+    host.style.cssText = 'writing-mode:vertical-rl;width:240px;height:120px'
+    await nextFrame()
+    await checkSize(240, 120)
+    host.style.cssText = 'writing-mode:horizontal-tb;width:120px;height:240px'
+    await nextFrame()
+    await checkSize(120, 240)
+
+    const style = document.createElement('style')
+    host.className = 'badge'
+    style.textContent = `
+      .vertical .badge { width: 240px !important; height: 120px !important }
+      .vertical canvas { writing-mode: vertical-rl !important }
+    `
+    document.head.append(style)
+    document.body.classList.add('vertical')
+    await nextFrame()
+    await checkSize(240, 120)
+    document.body.classList.remove('vertical')
+    await nextFrame()
+    await checkSize(120, 240)
     return true
   })
   await check('fixed grid items mount without a geometry read and still resize', async () => {

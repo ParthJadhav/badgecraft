@@ -148,9 +148,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
 
     this.canvas = document.createElement('canvas')
     this.canvas.setAttribute('aria-hidden', 'true')
-    // Keep the bitmap's axes stable. If it inherits a writing-mode change
-    // while width and height swap, ResizeObserver sees no logical resize.
-    this.canvas.style.cssText = 'display:block;width:100%;height:100%;writing-mode:horizontal-tb;'
+    this.canvas.style.cssText = 'display:block;width:100%;height:100%;'
     // Zero until the first layout so nothing is baked at a guessed size.
     this.canvas.width = 0
     this.canvas.height = 0
@@ -319,15 +317,20 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     observeSize()
     this.cleanups.push(() => ro.disconnect())
 
-    // A canvas override can swap physical axes without changing either
-    // logical size. Restart observation to get a fresh native pixel box.
+    // Inherited styles and ancestor selectors can swap physical axes without
+    // changing either logical size. Reobserve to get a fresh native pixel box.
     if (typeof MutationObserver !== 'undefined') {
       const modes = new MutationObserver(() => {
         if (measuredMode !== undefined && measuredMode === getComputedStyle(this.canvas).writingMode) return
         ro.disconnect()
         observeSize()
       })
-      modes.observe(this.canvas, { attributeFilter: ['style', 'class'] })
+      let element: Element | null = this.canvas
+      while (element) {
+        modes.observe(element, { attributeFilter: ['style', 'class'] })
+        const parent: ParentNode | null = element.parentNode
+        element = parent instanceof ShadowRoot ? parent.host : element.parentElement
+      }
       this.cleanups.push(() => modes.disconnect())
     }
 
