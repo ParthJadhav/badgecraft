@@ -1026,6 +1026,42 @@ try {
     if (sizes.join(' ') !== expected) throw new Error(`expected ${expected}, got ${sizes.join(' ')}`)
     return true
   })
+  await check('an axis swap right after mounting is measured', async () => {
+    // Cached maps let the second and later badges draw in their first frames.
+    const first = make()
+    await first.ready
+    const vertical = 'writing-mode:vertical-rl;width:240px;height:120px'
+    const horizontal = 'writing-mode:horizontal-tb;width:120px;height:240px'
+    const swaps = {
+      ready: async (b, swap) => { await b.ready; swap() },
+      delivery: (b, swap) => {
+        const ro = new ResizeObserver(() => { ro.disconnect(); requestAnimationFrame(swap) })
+        ro.observe(b.canvas)
+      },
+      onReady: () => {},
+    }
+    const failed = []
+    for (const [from, to, size] of [[vertical, horizontal, '120x240'], [horizontal, vertical, '240x120']]) {
+      for (const [name, start] of Object.entries(swaps)) {
+        await wait(20)
+        const host = document.createElement('div')
+        host.style.cssText = from
+        document.body.append(host)
+        const swap = () => { host.style.cssText = to }
+        const b = new Badge(host, { svg: art, onReady: name === 'onReady' ? swap : undefined })
+        start(b, swap)
+        await b.ready
+        for (let i = 0; i < 10; i++) await nextFrame()
+        const png = await createImageBitmap(await b.toBlob())
+        const got = `${b.canvas.width}x${b.canvas.height}`
+        if (got !== size || `${png.width}x${png.height}` !== size) failed.push(`${name}: expected ${size}, got ${got}`)
+        b.destroy()
+        host.remove()
+      }
+    }
+    if (failed.length) throw new Error(failed.join('; '))
+    return true
+  })
   await check('vertical hosts without a width keep the default size', async () => {
     const mount = display => {
       const wrap = document.createElement('div')

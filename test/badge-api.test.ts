@@ -103,6 +103,85 @@ describe('canvas sizing', () => {
     await badge.ready
     expect(badge.canvas).toMatchObject({ width: 242, height: 122 })
   })
+
+  describe('axis swaps around the first frame', () => {
+    type Layout = { writingMode: string; width: number; height: number }
+    const vertical: Layout = { writingMode: 'vertical-rl', width: 240, height: 120 }
+    const horizontal: Layout = { writingMode: 'horizontal-tb', width: 120, height: 240 }
+    let host: Layout
+    let frames: (() => void)[]
+    let layout: () => void
+
+    beforeEach(() => {
+      frames = []
+      let badgeStyle: Record<string, string> = {}
+      const writingMode = () => badgeStyle['writing-mode'] ?? host.writingMode
+      const createElement = document.createElement.bind(document)
+      vi.stubGlobal('document', {
+        createElement: (tag: string) => {
+          const canvas = createElement(tag)
+          badgeStyle = {}
+          Object.assign(canvas.style, {
+            getPropertyValue: (name: string) => badgeStyle[name] ?? '',
+            getPropertyPriority: (name: string) => (badgeStyle[name] ? 'important' : ''),
+            setProperty: (name: string, value: string) => { badgeStyle[name] = value },
+          })
+          return canvas
+        },
+      })
+      vi.stubGlobal('getComputedStyle', () => ({ writingMode: writingMode() }))
+      vi.stubGlobal('requestAnimationFrame', (callback: () => void) => frames.push(callback))
+      vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
+      // Like the browser, report only when a logical size differs from the last report.
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: typeof resize) {
+          let last = ''
+          this.observe = () => { last = '' }
+          layout = () => {
+            const { width, height } = host
+            const [inlineSize, blockSize] = writingMode() === 'horizontal-tb' ? [width, height] : [height, width]
+            if (last === `${inlineSize}x${blockSize}`) return
+            last = `${inlineSize}x${blockSize}`
+            callback([{ devicePixelContentBoxSize: [{ inlineSize, blockSize }], contentRect: { width, height } }])
+          }
+        }
+        observe: () => void
+        disconnect() {}
+      })
+    })
+
+    const runFrame = (afterCallbacks = () => {}) => {
+      for (const callback of frames.splice(0)) callback()
+      afterCallbacks()
+      layout()
+    }
+
+    it.each([[vertical, horizontal], [horizontal, vertical]])(
+      'measures a swap from $writingMode later in the next frame', async (from, to) => {
+        host = from
+        const badge = createBadge()
+        layout()
+        expect(badge.canvas).toMatchObject({ width: from.width, height: from.height })
+        runFrame(() => { host = to })
+        expect(badge.canvas).toMatchObject({ width: to.width, height: to.height })
+      },
+    )
+
+    it.each([[vertical, horizontal], [horizontal, vertical]])(
+      'measures a swap from $writingMode made by onReady during a resize', async (from, to) => {
+        host = { ...from, width: 0, height: 0 }
+        const badge = createBadge({ onReady: () => { host = to } })
+        // Finish the artwork first, so the first real size draws at once.
+        badge.update({ quality: 64 })
+        await new Promise((resolve) => setTimeout(resolve))
+        host = from
+        layout()
+        expect(host).toBe(to)
+        runFrame()
+        expect(badge.canvas).toMatchObject({ width: to.width, height: to.height })
+      },
+    )
+  })
 })
 
 describe('flat fallback lifecycle and exports', () => {

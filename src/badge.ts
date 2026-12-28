@@ -298,8 +298,9 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       let w = box ? box.inlineSize : Math.round(entry.contentRect.width * dpr)
       let h = box ? box.blockSize : Math.round(entry.contentRect.height * dpr)
       if (box && /^(vertical|sideways)-/.test(getComputedStyle(this.canvas).writingMode)) [w, h] = [h, w]
-      this.resize(w, h)
+      // Drawing can call onReady, which may change the writing mode. Read it first.
       if (!axes && w > 0 && h > 0) axes = this.fixAxes(observeSize)
+      this.resize(w, h)
     })
     const observeSize = () => {
       ro.disconnect()
@@ -357,10 +358,10 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     // Changing the observed box during delivery would report a feedback-loop error.
     requestAnimationFrame(() => {
       if (this.destroyed) return
-      const changed = getComputedStyle(this.canvas).writingMode !== measured
       fix()
       axes.observe(this.canvas, { attributeFilter: ['style'] })
-      if (changed) remeasure()
+      // The last reported size was logical, so a swap later in this frame could match it.
+      if (measured !== 'horizontal-tb') remeasure()
     })
     return axes
   }
