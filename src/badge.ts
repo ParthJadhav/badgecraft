@@ -605,7 +605,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       if (!a && !b && this.spinning) {
         this.spinning = false
         this.yaw.x = this.yaw.target = ((this.yaw.x % 360) + 360) % 360
-        moving = canFloat
+        moving = canFloat || this.hover !== null
       }
       moving = moving || a || b
     }
