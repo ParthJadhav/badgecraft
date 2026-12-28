@@ -79,8 +79,7 @@ describe('canvas sizing', () => {
   it.each(['vertical-rl', 'vertical-lr', 'sideways-rl', 'sideways-lr'])(
     'maps native device pixels to physical axes in %s', async (writingMode) => {
       const badge = createBadge()
-      const style = { writingMode, transition: 'all' }
-      vi.stubGlobal('requestAnimationFrame', () => {})
+      const style = { writingMode }
       vi.stubGlobal('getComputedStyle', () => style)
       const entry = {
         devicePixelContentBoxSize: [{ inlineSize: 121, blockSize: 241 }],
@@ -98,7 +97,7 @@ describe('canvas sizing', () => {
 
   it('keeps contentRect physical when scaling by DPR in vertical writing', async () => {
     const badge = createBadge()
-    vi.stubGlobal('getComputedStyle', () => ({ writingMode: 'vertical-rl', transition: 'all' }))
+    vi.stubGlobal('getComputedStyle', () => ({ writingMode: 'vertical-rl' }))
     vi.stubGlobal('window', { devicePixelRatio: 1.5 })
     resizeCanvas(161, 81)
     await badge.ready
@@ -112,32 +111,37 @@ describe('canvas sizing', () => {
     let host: Layout
     let frames: (() => void)[]
     let layout: () => void
+    let nativePixels: boolean
 
     beforeEach(() => {
       frames = []
-      let styledMode = ''
-      vi.stubGlobal('getComputedStyle', () => ({ writingMode: host.writingMode, transition: 'all' }))
+      nativePixels = true
+      vi.stubGlobal('getComputedStyle', () => ({ writingMode: host.writingMode }))
       vi.stubGlobal('requestAnimationFrame', (callback: () => void) => frames.push(callback))
-      // Like the browser, report only when a logical size differs from the last report.
+      // Like the browser, report only targets whose logical size differs from their last report.
       vi.stubGlobal('ResizeObserver', class {
+        targets = new Map<{ style: CSSStyleDeclaration }, string>()
         constructor(callback: typeof resize) {
-          let last = ''
-          this.observe = () => { last = '' }
           layout = () => {
-            const { writingMode, width, height } = host
-            // A changed mode swaps the logical sizes, which reports in the next frame.
-            if (styledMode && styledMode !== writingMode) {
-              frames.push(() => pointer.transitionrun?.({ propertyName: 'contain-intrinsic-width', stopPropagation() {} }))
+            const entries = []
+            for (const [target, last] of this.targets) {
+              const fixed = /width:(\d+)px;height:(\d+)px/.exec(target.style.cssText)
+              const width = fixed ? Number(fixed[1]) : host.width
+              const height = fixed ? Number(fixed[2]) : host.height
+              const [inlineSize, blockSize] = host.writingMode === 'horizontal-tb' ? [width, height] : [height, width]
+              if (last === `${inlineSize}x${blockSize}`) continue
+              this.targets.set(target, `${inlineSize}x${blockSize}`)
+              const box = [{ inlineSize, blockSize }]
+              entries.push({
+                target, contentRect: { width, height }, contentBoxSize: box,
+                devicePixelContentBoxSize: nativePixels ? box : undefined,
+              })
             }
-            styledMode = writingMode
-            const [inlineSize, blockSize] = writingMode === 'horizontal-tb' ? [width, height] : [height, width]
-            if (last === `${inlineSize}x${blockSize}`) return
-            last = `${inlineSize}x${blockSize}`
-            callback([{ devicePixelContentBoxSize: [{ inlineSize, blockSize }], contentRect: { width, height } }])
+            if (entries.length) callback(entries)
           }
         }
-        observe: () => void
-        disconnect() {}
+        observe(target: { style: CSSStyleDeclaration }) { this.targets.set(target, '') }
+        disconnect() { this.targets.clear() }
       })
     })
 
@@ -147,17 +151,18 @@ describe('canvas sizing', () => {
       layout()
     }
 
-    it.each([[vertical, horizontal], [horizontal, vertical]])(
-      'measures a swap from $writingMode that keeps both logical sizes', async (from, to) => {
-        host = from
-        const badge = createBadge()
-        layout()
-        expect(badge.canvas).toMatchObject({ width: from.width, height: from.height })
-        runFrame(() => { host = to })
-        runFrame()
-        expect(badge.canvas).toMatchObject({ width: to.width, height: to.height })
-      },
-    )
+    it.each([
+      [vertical, horizontal, true], [horizontal, vertical, true],
+      [vertical, horizontal, false], [horizontal, vertical, false],
+    ])('measures a swap from $writingMode that keeps both logical sizes', async (from, to, native) => {
+      nativePixels = native
+      host = from
+      const badge = createBadge()
+      layout()
+      expect(badge.canvas).toMatchObject({ width: from.width, height: from.height })
+      runFrame(() => { host = to })
+      expect(badge.canvas).toMatchObject({ width: to.width, height: to.height })
+    })
 
     it('measures a swap made right after a resize in the same frame', async () => {
       host = { writingMode: 'horizontal-tb', width: 240, height: 120 }

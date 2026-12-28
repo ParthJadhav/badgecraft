@@ -1198,11 +1198,86 @@ try {
     if (seen.join(', ') !== expected) throw new Error(`got ${seen.join(', ')}`)
     return true
   })
+  await check('page transitions set on a mounted canvas still run', async () => {
+    const style = document.createElement('style')
+    style.textContent = '.leaving canvas { transition: opacity 50ms; opacity: 0 }'
+    document.head.append(style)
+    const b = make()
+    await b.ready
+    await nextFrame()
+    const ended = new Promise(resolve => b.canvas.addEventListener('transitionend', event => resolve(event.propertyName)))
+    b.host.className = 'leaving'
+    if (await Promise.race([ended, wait(1500)]) !== 'opacity') throw new Error('the opacity transition did not run')
+
+    // A transition set from script leaves later axis swaps measured.
+    b.canvas.style.transition = 'opacity 1ms'
+    for (const [css, size] of [
+      ['writing-mode:vertical-rl;width:240px;height:120px', '240x120'],
+      ['writing-mode:horizontal-tb;width:120px;height:240px', '120x240'],
+    ]) {
+      b.host.style.cssText = css
+      for (let i = 0; i < 60 && `${b.canvas.width}x${b.canvas.height}` !== size; i++) await nextFrame()
+      if (`${b.canvas.width}x${b.canvas.height}` !== size) throw new Error(`expected ${size}, got ${b.canvas.width}x${b.canvas.height}`)
+    }
+    return true
+  })
+  await check('moving a badge between writing modes in one turn swaps its canvas', async () => {
+    const NativeObserver = window.ResizeObserver
+    // Some browsers report only content boxes.
+    class ContentObserver {
+      constructor(callback) {
+        this.native = new NativeObserver(entries => callback(entries.map(({ target, contentRect, contentBoxSize }) => ({ target, contentRect, contentBoxSize }))))
+      }
+      observe(target, options) {
+        if (options) throw new TypeError('unsupported box')
+        this.native.observe(target)
+      }
+      disconnect() { this.native.disconnect() }
+    }
+    const { defineBadgecraft } = await import(srcBase + 'element/index.ts')
+    defineBadgecraft()
+    const containers = {}
+    for (const mode of ['vertical-rl', 'horizontal-tb']) {
+      containers[mode] = document.createElement('div')
+      containers[mode].style.cssText = `writing-mode:${mode};inline-size:120px;block-size:240px`
+      document.body.append(containers[mode])
+    }
+    const sizes = { 'vertical-rl': '240x120', 'horizontal-tb': '120x240' }
+    const failed = []
+    for (const Observer of [NativeObserver, ContentObserver]) {
+      window.ResizeObserver = Observer
+      for (const [from, to] of [['vertical-rl', 'horizontal-tb'], ['horizontal-tb', 'vertical-rl']]) {
+        for (const tag of ['div', 'badge-craft']) {
+          const host = document.createElement(tag)
+          host.style.cssText = 'display:block;inline-size:100%;block-size:100%'
+          if (tag === 'badge-craft') host.setAttribute('src', 'data:image/svg+xml,' + encodeURIComponent(art.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')))
+          containers[from].append(host)
+          const badge = tag === 'div' ? new Badge(host, { svg: art }) : host.badge
+          await badge.ready
+          for (const mode of [from, to, from]) {
+            containers[mode].append(host)
+            await nextFrame()
+            // A busy browser can deliver the resize a few frames late.
+            for (let i = 0; i < 60 && `${badge.canvas.width}x${badge.canvas.height}` !== sizes[mode]; i++) await nextFrame()
+            const png = await createImageBitmap(await badge.toBlob())
+            const got = [`${badge.canvas.width}x${badge.canvas.height}`, `${png.width}x${png.height}`]
+            png.close()
+            if (got.some(size => size !== sizes[mode])) failed.push(`${tag} from ${from} in ${mode}: ${got.join('/')}`)
+          }
+          if (tag === 'div') badge.destroy()
+          host.remove()
+          if (host.childElementCount) failed.push(`${tag} kept ${host.childElementCount} elements after destroy`)
+        }
+      }
+    }
+    if (failed.length) throw new Error(failed.join('; '))
+    return true
+  })
   await check('page updates do not restart a slow fallback decode without native pixel boxes', async () => {
     const NativeObserver = window.ResizeObserver
     window.ResizeObserver = class {
       constructor(callback) {
-        this.native = new NativeObserver(entries => callback(entries.map(({ contentRect }) => ({ contentRect }))))
+        this.native = new NativeObserver(entries => callback(entries.map(({ target, contentRect }) => ({ target, contentRect }))))
       }
       observe(target, options) {
         if (options) throw new TypeError('unsupported box')
