@@ -60,9 +60,8 @@ async function fileIdentity(path, inspect) {
   try {
     const info = await inspect(path, { bigint: true })
     if (info.isFile()) return `${info.dev}:${info.ino}`
-  } catch (error) {
-    // Missing inputs are reported individually during conversion.
-    if (error.code !== 'ENOENT') throw error
+  } catch {
+    // Conversion reports inaccessible inputs and outputs individually.
   }
 }
 
@@ -143,8 +142,10 @@ async function main() {
   })
   if (args.help) return process.stdout.write(help)
   if (args.version) return process.stdout.write(`${JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version}\n`)
-  const { materials, framePaths, environments } = await import('../dist/index.js')
-  if (args['list-presets']) return process.stdout.write(`${Object.keys(materials).join('\n')}\n`)
+  if (args['list-presets']) {
+    const { materials } = await import('../dist/index.js')
+    return process.stdout.write(`${Object.keys(materials).join('\n')}\n`)
+  }
   if (!positionals.length) throw new Error('Provide one or more SVG files, or - for stdin. Run badgecraft --help for usage.')
   const outDir = args['out-dir']
   if (args.output !== undefined && positionals.length > 1) throw new Error('--output accepts one SVG file. Use --out-dir <folder> for several.')
@@ -166,6 +167,7 @@ async function main() {
     throw new Error('The output extension must match --format.')
   }
   const options = { format }
+  const { materials, framePaths, environments } = await import('../dist/index.js')
   for (const key of ['metal', 'base', 'enamel', 'frame', 'mode', 'environment']) {
     if (args[key] === undefined) continue
     const presets = key === 'frame' ? Object.keys(framePaths) : key === 'mode' ? ['auto', 'cloisonne', 'embossed'] : key === 'environment' ? Object.keys(environments) : Object.keys(materials)
