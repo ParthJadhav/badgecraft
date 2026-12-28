@@ -56,8 +56,18 @@ function number(value, name, lo, hi, integer = false) {
   return n
 }
 
+async function fileIdentity(path, inspect) {
+  try {
+    const info = await inspect(path, { bigint: true })
+    if (info.isFile()) return `${info.dev}:${info.ino}`
+  } catch (error) {
+    // Missing inputs are reported individually during conversion.
+    if (error.code !== 'ENOENT') throw error
+  }
+}
+
 /** Stop a batch before it writes two badges to one path, or a badge over one of its own inputs. */
-function rejectCollisions(files) {
+async function rejectCollisions(files) {
   // The default macOS and Windows file systems ignore case.
   const key = (path) => ['darwin', 'win32'].includes(process.platform) ? resolve(path).toLowerCase() : resolve(path)
   const sources = new Set(files.map(({ input }) => key(input)))
@@ -67,6 +77,17 @@ function rejectCollisions(files) {
     if (writers.has(target)) throw new Error(`${writers.get(target)} and ${input} would both write to ${output}.`)
     if (sources.has(target)) throw new Error(`The output for ${input} would overwrite another input: ${output}.`)
     writers.set(target, input)
+  }
+
+  // Hard links can give an input and output different paths to the same file.
+  const identities = new Set()
+  for (const { input } of files) {
+    const id = await fileIdentity(input, stat)
+    if (id) identities.add(id)
+  }
+  for (const { input, output } of files) {
+    const id = await fileIdentity(output, lstat)
+    if (identities.has(id)) throw new Error(`The output for ${input} would overwrite another input: ${output}.`)
   }
 }
 
@@ -134,7 +155,7 @@ async function main() {
     const { dir, name } = parse(input)
     return { input, output: args.output ?? (input === '-' ? 'badge.png' : resolve(outDir ?? dir, `${name}.badge.png`)) }
   })
-  if (files.length > 1) rejectCollisions(files)
+  if (files.length > 1) await rejectCollisions(files)
   // Every file in a batch is a .badge.png, so the first one stands for all in the checks below.
   const { input, output } = files[0]
   if (input !== '-' && output !== '-' && resolve(input) === resolve(output)) throw new Error('The output path must differ from the input SVG.')
