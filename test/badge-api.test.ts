@@ -5,7 +5,7 @@ import { schedule } from '../src/scheduler'
 import type { BadgeOptions } from '../src/types'
 
 vi.mock('../src/render/renderer', () => ({ Renderer: { shared: vi.fn(() => null) } }))
-vi.mock('../src/pipeline', () => ({}))
+vi.mock('../src/pipeline', () => ({ reliefMaps: () => ({ key: 'maps' }) }))
 vi.mock('../src/svg/load', () => ({ loadSvgSource: async (source: string) => source }))
 vi.mock('../src/svg/prepare', () => ({
   parseSvg: () => ({ hasAttribute: () => false, setAttribute: () => {}, querySelector: () => null }),
@@ -276,6 +276,48 @@ describe('reduced motion', () => {
     expect.assert(settled !== null && settled > 2)
     expect(runSpin('float', settled + 10)).toBeNull()
     expect(runSpin('float', settled + 10, true)).toBe(settled)
+  })
+
+  it('returns to the hovered tilt after a spin unless the pointer left mid-spin', async () => {
+    const drawBadge = vi.fn()
+    vi.mocked(Renderer.shared).mockReturnValueOnce({
+      onRestore: () => () => {}, draw: drawBadge, releaseEnvironment: () => {}, releaseBadgeTextures: () => {},
+      acquireEnvironment: async () => ({ key: 'env', value: {} }),
+      acquireBadgeTextures: async (key: string) => ({ key, value: { heightScale: 1 } }),
+    } as unknown as Renderer)
+    const badge = createBadge()
+    resizeCanvas(100)
+    await vi.waitFor(() => {
+      badge.frame(1 / 60)
+      expect(drawBadge).toHaveBeenCalled()
+    })
+
+    function settle() {
+      for (let frame = 0; frame < 1000; frame++) {
+        if (badge.frame(1 / 60)) continue
+        const { pitch, yaw } = drawBadge.mock.lastCall![0]
+        return { pitch, yaw }
+      }
+      throw new Error('The badge never came to rest')
+    }
+
+    const forward = settle()
+    pointer.pointermove({ clientX: 95, clientY: 10, pointerId: 1, pointerType: 'mouse' })
+    const hovered = settle()
+    expect(hovered.pitch).toBeLessThan(forward.pitch - 0.1)
+    expect(hovered.yaw).toBeGreaterThan(forward.yaw + 0.1)
+
+    badge.spin()
+    const returned = settle()
+    expect(returned.pitch).toBeCloseTo(hovered.pitch, 6)
+    expect(returned.yaw).toBeCloseTo(hovered.yaw, 6)
+
+    badge.spin()
+    for (let frame = 0; frame < 10; frame++) expect(badge.frame(1 / 60)).toBe(true)
+    pointer.pointerleave({})
+    const left = settle()
+    expect(left.pitch).toBeCloseTo(forward.pitch, 6)
+    expect(left.yaw).toBeCloseTo(forward.yaw, 6)
   })
 
   it('allows motion without matchMedia or a window', () => {
