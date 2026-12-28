@@ -75,6 +75,148 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('canvas sizing', () => {
+  it.each(['vertical-rl', 'vertical-lr', 'sideways-rl', 'sideways-lr'])(
+    'maps native device pixels to physical axes in %s', async (writingMode) => {
+      const badge = createBadge()
+      const style = { writingMode }
+      vi.stubGlobal('getComputedStyle', () => style)
+      const entry = {
+        devicePixelContentBoxSize: [{ inlineSize: 121, blockSize: 241 }],
+        contentRect: { width: 240, height: 120 },
+      }
+      resize([entry])
+      await badge.ready
+      expect(badge.canvas).toMatchObject({ width: 241, height: 121 })
+
+      style.writingMode = 'horizontal-tb'
+      resize([{ ...entry, contentRect: { width: 120, height: 240 } }])
+      expect(badge.canvas).toMatchObject({ width: 121, height: 241 })
+    },
+  )
+
+  it('keeps contentRect physical when scaling by DPR in vertical writing', async () => {
+    const badge = createBadge()
+    vi.stubGlobal('getComputedStyle', () => ({ writingMode: 'vertical-rl' }))
+    vi.stubGlobal('window', { devicePixelRatio: 1.5 })
+    resizeCanvas(161, 81)
+    await badge.ready
+    expect(badge.canvas).toMatchObject({ width: 242, height: 122 })
+  })
+
+  describe('axis swaps between frames', () => {
+    type Layout = { writingMode: string; width: number; height: number }
+    const vertical: Layout = { writingMode: 'vertical-rl', width: 240, height: 120 }
+    const horizontal: Layout = { writingMode: 'horizontal-tb', width: 120, height: 240 }
+    let host: Layout
+    let frames: (() => void)[]
+    let layout: () => void
+    let nativePixels: boolean
+
+    beforeEach(() => {
+      frames = []
+      nativePixels = true
+      vi.stubGlobal('getComputedStyle', () => ({ writingMode: host.writingMode }))
+      vi.stubGlobal('requestAnimationFrame', (callback: () => void) => frames.push(callback))
+      // Like the browser, report only targets whose logical size differs from their last report.
+      vi.stubGlobal('ResizeObserver', class {
+        targets = new Map<{ style: CSSStyleDeclaration }, string>()
+        constructor(callback: typeof resize) {
+          layout = () => {
+            const entries = []
+            for (const [target, last] of this.targets) {
+              const fixed = /width:(\d+)px;height:(\d+)px/.exec(target.style.cssText)
+              const width = fixed ? Number(fixed[1]) : host.width
+              const height = fixed ? Number(fixed[2]) : host.height
+              const [inlineSize, blockSize] = host.writingMode === 'horizontal-tb' ? [width, height] : [height, width]
+              if (last === `${inlineSize}x${blockSize}`) continue
+              this.targets.set(target, `${inlineSize}x${blockSize}`)
+              const box = [{ inlineSize, blockSize }]
+              entries.push({
+                target, contentRect: { width, height }, contentBoxSize: box,
+                devicePixelContentBoxSize: nativePixels ? box : undefined,
+              })
+            }
+            if (entries.length) callback(entries)
+          }
+        }
+        observe(target: { style: CSSStyleDeclaration }) { this.targets.set(target, '') }
+        disconnect() { this.targets.clear() }
+      })
+    })
+
+    const runFrame = (beforeLayout = () => {}) => {
+      for (const callback of frames.splice(0)) callback()
+      beforeLayout()
+      layout()
+    }
+
+    it.each([
+      [vertical, horizontal, true], [horizontal, vertical, true],
+      [vertical, horizontal, false], [horizontal, vertical, false],
+    ])('measures a swap from $writingMode that keeps both logical sizes', async (from, to, native) => {
+      nativePixels = native
+      host = from
+      const badge = createBadge()
+      layout()
+      expect(badge.canvas).toMatchObject({ width: from.width, height: from.height })
+      runFrame(() => { host = to })
+      expect(badge.canvas).toMatchObject({ width: to.width, height: to.height })
+    })
+
+    it('measures a swap made right after a resize in the same frame', async () => {
+      host = { writingMode: 'horizontal-tb', width: 240, height: 120 }
+      const badge = createBadge()
+      layout()
+      host = { writingMode: 'vertical-rl', width: 200, height: 100 }
+      layout()
+      expect(badge.canvas).toMatchObject({ width: 200, height: 100 })
+      host = { writingMode: 'horizontal-tb', width: 100, height: 200 }
+      runFrame()
+      runFrame()
+      expect(badge.canvas).toMatchObject({ width: 100, height: 200 })
+    })
+
+    it.each([[vertical, horizontal], [horizontal, vertical]])(
+      'measures a swap from $writingMode made by onReady during a resize', async (from, to) => {
+        host = { ...from, width: 0, height: 0 }
+        const badge = createBadge({ onReady: () => { host = to } })
+        // Finish the artwork first, so the first real size draws at once.
+        badge.update({ quality: 64 })
+        await new Promise((resolve) => setTimeout(resolve))
+        host = from
+        layout()
+        expect(host).toBe(to)
+        runFrame()
+        runFrame()
+        expect(badge.canvas).toMatchObject({ width: to.width, height: to.height })
+      },
+    )
+
+    it.each([vertical, horizontal])(
+      'reports a failed load once in $writingMode and retries at a new size', async (from) => {
+        host = from
+        decodeImage.mockRejectedValueOnce(new Error('broken artwork'))
+        const onError = vi.fn()
+        createBadge({ onError }).ready.catch(() => {})
+        layout()
+        await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
+        for (let i = 0; i < 3; i++) {
+          runFrame()
+          await new Promise((resolve) => setTimeout(resolve))
+        }
+        expect(decodeImage).toHaveBeenCalledOnce()
+        expect(onError).toHaveBeenCalledOnce()
+
+        host = { ...from, width: 300 }
+        runFrame()
+        await vi.waitFor(() => expect(draw).toHaveBeenCalled())
+        expect(onError).toHaveBeenCalledOnce()
+      },
+    )
+  })
+})
+
 describe('flat fallback lifecycle and exports', () => {
   it.each(['float', 'shine'] as const)('redraws once for an update without continuing idle %s', async (idle) => {
     const badge = createBadge({ idle, quality: 64 })

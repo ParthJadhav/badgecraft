@@ -148,7 +148,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
 
     this.canvas = document.createElement('canvas')
     this.canvas.setAttribute('aria-hidden', 'true')
-    this.canvas.style.cssText = 'display:block;width:100%;height:100%;'
+    this.canvas.style.cssText = 'display:block;width:100%;height:100%;writing-mode:inherit!important;'
     // Zero until the first layout so nothing is baked at a guessed size.
     this.canvas.width = 0
     this.canvas.height = 0
@@ -290,12 +290,31 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   }
 
   private observe(): void {
+    // ResizeObserver compares logical sizes, so it skips a writing-mode change that
+    // only swaps width and height. This unpainted sibling keeps a fixed physical size,
+    // so its logical size changes with every such swap.
+    const probe = document.createElement('span')
+    probe.style.cssText = 'position:absolute;top:0;left:0;box-sizing:content-box;width:1px;height:2px;visibility:hidden;'
+    this.host.appendChild(probe)
+    this.cleanups.push(() => probe.remove())
+
+    let last: ResizeObserverEntry | undefined
+    let width = -1
+    let height = -1
     const ro = new ResizeObserver((entries) => {
-      const entry = entries[entries.length - 1]
-      const box = entry.devicePixelContentBoxSize?.[0]
-      const dpr = window.devicePixelRatio || 1
-      const w = box ? box.inlineSize : Math.round(entry.contentRect.width * dpr)
-      const h = box ? box.blockSize : Math.round(entry.contentRect.height * dpr)
+      for (const entry of entries) if (entry.target !== probe) last = entry
+      if (!last) return
+      const native = last.devicePixelContentBoxSize?.[0]
+      const dpr = native ? 1 : window.devicePixelRatio || 1
+      // Read logical sizes with the current mode: they stay valid when only the mode changes.
+      const box = native ?? last.contentBoxSize?.[0]
+      let w = Math.round((box ? box.inlineSize : last.contentRect.width) * dpr)
+      let h = Math.round((box ? box.blockSize : last.contentRect.height) * dpr)
+      if (box && /^(vertical|sideways)-/.test(getComputedStyle(this.canvas).writingMode)) [w, h] = [h, w]
+      // The probe can report without a new size. Resizing would restart a failed load.
+      if (w === width && h === height) return
+      width = w
+      height = h
       this.resize(w, h)
     })
     try {
@@ -303,6 +322,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     } catch {
       ro.observe(this.canvas)
     }
+    ro.observe(probe)
     this.cleanups.push(() => ro.disconnect())
 
     const restore = () => this.invalidate()
@@ -314,6 +334,15 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       this.canvasResets = new MutationObserver(() => { this.dirty = true })
       this.canvasResets.observe(this.canvas, { attributeFilter: ['width', 'height'] })
       this.cleanups.push(() => this.canvasResets?.disconnect())
+
+      // The probe can't see a mode set on the canvas itself, so restore the inherited one.
+      const { style } = this.canvas
+      const inherit = new MutationObserver(() => {
+        if (style.getPropertyPriority('writing-mode')) return
+        style.setProperty('writing-mode', 'inherit', 'important')
+      })
+      inherit.observe(this.canvas, { attributeFilter: ['style'] })
+      this.cleanups.push(() => inherit.disconnect())
 
       const io = new IntersectionObserver(
         (entries) => {

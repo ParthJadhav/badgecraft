@@ -921,6 +921,385 @@ try {
     const b = new Badge(host, {svg:art}); document.body.append(host)
     return await settle(b.ready) === 'ready' && host.getAttribute('role') === 'img'
   })
+  await check('canvas and PNG keep physical dimensions across writing modes', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'writing-mode:vertical-rl;width:240px;height:120px'
+    document.body.append(host)
+    const b = new Badge(host, { svg: art })
+    const checkSize = async (width, height) => {
+      // A busy browser can deliver the resize a few frames late.
+      for (let i = 0; i < 10 && b.canvas.width !== width; i++) await nextFrame()
+      const png = await createImageBitmap(await b.toBlob())
+      const { width: pngWidth, height: pngHeight } = png
+      png.close()
+      if (b.canvas.width !== width || b.canvas.height !== height || pngWidth !== width || pngHeight !== height) {
+        throw new Error(`expected ${width}×${height}, got canvas ${b.canvas.width}×${b.canvas.height} and PNG ${pngWidth}×${pngHeight}`)
+      }
+    }
+    await b.ready
+    await checkSize(240, 120)
+    // Swapping the physical dimensions preserves both logical sizes, so
+    // ResizeObserver may deliver nothing for this writing-mode change.
+    host.style.cssText = 'writing-mode:horizontal-tb;width:120px;height:240px'
+    await nextFrame()
+    await checkSize(120, 240)
+    host.style.cssText = 'writing-mode:vertical-rl;width:240px;height:120px'
+    await nextFrame()
+    await checkSize(240, 120)
+    host.style.writingMode = 'horizontal-tb'
+    host.style.width = '180px'
+    await nextFrame()
+    await checkSize(180, 120)
+
+    // A caller can also set a vertical mode directly on the canvas.
+    b.canvas.style.writingMode = 'vertical-rl'
+    host.style.width = '240px'
+    await nextFrame()
+    await checkSize(240, 120)
+    b.canvas.style.writingMode = 'horizontal-tb'
+    host.style.width = '120px'
+    host.style.height = '240px'
+    await nextFrame()
+    await checkSize(120, 240)
+
+    // The canvas attributes stay unchanged throughout each axis swap.
+    b.canvas.style.writingMode = 'inherit'
+    host.style.cssText = 'writing-mode:vertical-rl;width:240px;height:120px'
+    await nextFrame()
+    await checkSize(240, 120)
+    host.style.cssText = 'writing-mode:horizontal-tb;width:120px;height:240px'
+    await nextFrame()
+    await checkSize(120, 240)
+
+    const style = document.createElement('style')
+    host.className = 'badge'
+    style.textContent = `
+      .vertical .badge { width: 240px !important; height: 120px !important }
+      .vertical canvas { writing-mode: vertical-rl !important }
+    `
+    document.head.append(style)
+    document.body.classList.add('vertical')
+    await nextFrame()
+    await checkSize(240, 120)
+    document.body.classList.remove('vertical')
+    await nextFrame()
+    await checkSize(120, 240)
+
+    // A data attribute alone can flip the axes without changing logical sizes.
+    style.textContent = '[data-vertical] { writing-mode: vertical-rl }'
+    host.style.cssText = 'inline-size:120px;block-size:240px'
+    host.setAttribute('data-vertical', '')
+    await nextFrame()
+    await checkSize(240, 120)
+    host.removeAttribute('data-vertical')
+    await nextFrame()
+    await checkSize(120, 240)
+    return true
+  })
+  await check('a media query can swap the physical axes of a mounted badge', async () => {
+    // No attribute on the badge or its ancestors changes, and the host keeps
+    // both logical sizes throughout.
+    const style = document.createElement('style')
+    style.textContent = '.badge { writing-mode: vertical-rl }'
+    style.media = 'all'
+    document.head.append(style)
+    const host = document.createElement('div')
+    host.className = 'badge'
+    host.style.cssText = 'inline-size:120px;block-size:240px'
+    document.body.append(host)
+    const b = new Badge(host, { svg: art })
+    await b.ready
+    const sizes = []
+    const record = async width => {
+      for (let i = 0; i < 10 && b.canvas.width !== width; i++) await nextFrame()
+      const png = await createImageBitmap(await b.toBlob())
+      sizes.push(`${b.canvas.width}x${b.canvas.height}/${png.width}x${png.height}`)
+      png.close()
+    }
+    await record(240)
+    for (const [media, width] of [['(max-width: 1px)', 120], ['all', 240]]) {
+      style.media = media
+      await nextFrame()
+      await record(width)
+    }
+    const expected = '240x120/240x120 120x240/120x240 240x120/240x120'
+    if (sizes.join(' ') !== expected) throw new Error(`expected ${expected}, got ${sizes.join(' ')}`)
+    return true
+  })
+  await check('an axis swap right after mounting is measured', async () => {
+    // Cached maps let the second and later badges draw in their first frames.
+    const first = make()
+    await first.ready
+    const vertical = 'writing-mode:vertical-rl;width:240px;height:120px'
+    const horizontal = 'writing-mode:horizontal-tb;width:120px;height:240px'
+    const swaps = {
+      ready: async (b, swap) => { await b.ready; swap() },
+      delivery: (b, swap) => {
+        const ro = new ResizeObserver(() => { ro.disconnect(); requestAnimationFrame(swap) })
+        ro.observe(b.canvas)
+      },
+      onReady: () => {},
+    }
+    const failed = []
+    for (const [from, to, size] of [[vertical, horizontal, '120x240'], [horizontal, vertical, '240x120']]) {
+      for (const [name, start] of Object.entries(swaps)) {
+        await wait(20)
+        const host = document.createElement('div')
+        host.style.cssText = from
+        document.body.append(host)
+        const swap = () => { host.style.cssText = to }
+        const b = new Badge(host, { svg: art, onReady: name === 'onReady' ? swap : undefined })
+        start(b, swap)
+        await b.ready
+        for (let i = 0; i < 10; i++) await nextFrame()
+        const png = await createImageBitmap(await b.toBlob())
+        const got = `${b.canvas.width}x${b.canvas.height}`
+        if (got !== size || `${png.width}x${png.height}` !== size) failed.push(`${name}: expected ${size}, got ${got}`)
+        b.destroy()
+        host.remove()
+      }
+    }
+    if (failed.length) throw new Error(failed.join('; '))
+    return true
+  })
+  for (const fallback of [false, true]) {
+    await check(`a failed load is reported once in every writing mode${fallback ? ' without WebGL2' : ''}`, async () => {
+      const failed = []
+      for (const mode of ['horizontal-tb', 'vertical-rl', 'vertical-lr']) {
+        for (const svg of ['', 'data:image/svg+xml,<svg><path']) {
+          const host = document.createElement('div')
+          host.style.cssText = `writing-mode:${mode};width:240px;height:120px`
+          document.body.append(host)
+          let errors = 0
+          const b = new Badge(host, { svg, onError() { errors++ } })
+          const result = await settle(b.ready)
+          for (let i = 0; i < 10; i++) await nextFrame()
+          if (result !== 'rejected' || errors !== 1) failed.push(`${mode} "${svg}": ${result}, ${errors} errors`)
+          // New artwork still recovers the same badge at the right size.
+          b.update({ svg: art })
+          for (let i = 0; i < 100 && !b.isReady; i++) await nextFrame()
+          if (!b.isReady || errors !== 1 || b.canvas.width !== 240 || b.canvas.height !== 120) {
+            failed.push(`${mode} "${svg}": no recovery, ${errors} errors, ${b.canvas.width}x${b.canvas.height}`)
+          }
+          b.destroy()
+          host.remove()
+        }
+      }
+      if (failed.length) throw new Error(failed.join('; '))
+      return true
+    }, fallback)
+  }
+  await check('vertical hosts without a width keep the default size', async () => {
+    const mount = display => {
+      const wrap = document.createElement('div')
+      wrap.style.cssText = 'writing-mode:vertical-rl;width:400px;height:300px'
+      const host = document.createElement('div')
+      host.style.cssText = `height:200px;display:${display}`
+      wrap.append(host)
+      document.body.append(wrap)
+      return new Badge(host, { svg: art })
+    }
+    const shown = mount('block')
+    const hidden = mount('none')
+    await nextFrame()
+    hidden.host.style.display = 'block'
+    await Promise.all([shown.ready, hidden.ready])
+    for (let i = 0; i < 3; i++) await nextFrame()
+    const sizes = [shown, hidden].map(b => `${b.host.clientWidth}x${b.host.clientHeight}/${b.canvas.width}x${b.canvas.height}`)
+    if (sizes.some(size => size !== '160x200/160x200')) throw new Error(`got ${sizes.join(' ')}`)
+    return true
+  })
+  await check('a vertical host stretched by its row keeps the row width', async () => {
+    const row = document.createElement('div')
+    row.style.cssText = 'writing-mode:vertical-rl;display:flex;height:300px'
+    const sibling = document.createElement('div')
+    sibling.style.cssText = 'width:200px;height:100px'
+    const host = document.createElement('div')
+    host.style.height = '120px'
+    row.append(sibling, host)
+    // A badge that loses its own width also takes the width of its row.
+    const other = row.cloneNode(true)
+    other.lastChild.style.width = '120px'
+    document.body.append(row, other)
+    const stretched = new Badge(host, { svg: art })
+    const resized = new Badge(other.lastChild, { svg: art })
+    await Promise.all([stretched.ready, resized.ready])
+    for (let i = 0; i < 3; i++) await nextFrame()
+    resized.host.style.width = ''
+    for (let i = 0; i < 5; i++) await nextFrame()
+    const sizes = [stretched, resized].map(b => `${b.host.parentElement.clientWidth}/${b.host.clientWidth}x${b.host.clientHeight}/${b.canvas.width}x${b.canvas.height}`)
+    if (sizes.some(size => size !== '200/200x120/200x120')) throw new Error(`got ${sizes.join(' ')}`)
+    return true
+  })
+  await check('an axis swap after two sizes in one frame is measured', async () => {
+    const parent = document.createElement('div')
+    const host = document.createElement('div')
+    host.style.cssText = 'writing-mode:horizontal-tb;width:240px;height:120px'
+    parent.append(host)
+    document.body.append(parent)
+    const b = new Badge(host, { svg: art })
+    // Observed after the badge, so its change is measured again in the same frame.
+    await new Promise(resolve => {
+      const ro = new ResizeObserver(() => {
+        ro.disconnect()
+        host.style.cssText = 'writing-mode:vertical-rl;width:200px;height:100px'
+        requestAnimationFrame(() => {
+          host.style.cssText = 'writing-mode:horizontal-tb;width:100px;height:200px'
+          resolve()
+        })
+      })
+      ro.observe(parent)
+    })
+    await b.ready
+    for (let i = 0; i < 10; i++) await nextFrame()
+    if (b.canvas.width !== 100 || b.canvas.height !== 200) throw new Error(`got ${b.canvas.width}x${b.canvas.height}`)
+    return true
+  })
+  await check('an axis swap by an earlier observer is measured', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'writing-mode:vertical-rl;width:240px;height:120px'
+    document.body.append(host)
+    // Runs after layout but before the badge reads its first size.
+    const ro = new ResizeObserver(() => {
+      ro.disconnect()
+      host.style.cssText = 'writing-mode:horizontal-tb;width:120px;height:240px'
+    })
+    ro.observe(host)
+    const b = new Badge(host, { svg: art })
+    await b.ready
+    for (let i = 0; i < 10; i++) await nextFrame()
+    if (b.canvas.width !== 120 || b.canvas.height !== 240) throw new Error(`got ${b.canvas.width}x${b.canvas.height}`)
+    return true
+  })
+  await check('watching the writing mode leaves page transitions alone', async () => {
+    const style = document.createElement('style')
+    style.textContent = '.fade canvas { transition: opacity 50ms } .still * { transition: none !important }'
+    document.head.append(style)
+    const seen = []
+    const mount = async name => {
+      const b = make()
+      b.host.className = name
+      for (const type of ['transitionrun', 'transitionstart', 'transitionend', 'transitioncancel']) {
+        b.host.addEventListener(type, event => seen.push(`${name} ${type} ${event.propertyName}`))
+      }
+      await b.ready
+      b.host.style.cssText = 'writing-mode:vertical-rl;width:240px;height:120px'
+      await wait(200)
+      b.host.style.cssText = 'writing-mode:horizontal-tb;width:120px;height:240px'
+      await wait(200)
+      if (b.canvas.width !== 120 || b.canvas.height !== 240) seen.push(`${name} ${b.canvas.width}x${b.canvas.height}`)
+      return b
+    }
+    const fade = await mount('fade')
+    await mount('still')
+    fade.canvas.style.opacity = '0.5'
+    await wait(200)
+    const expected = 'fade transitionrun opacity, fade transitionstart opacity, fade transitionend opacity'
+    if (seen.join(', ') !== expected) throw new Error(`got ${seen.join(', ')}`)
+    return true
+  })
+  await check('page transitions set on a mounted canvas still run', async () => {
+    const style = document.createElement('style')
+    style.textContent = '.leaving canvas { transition: opacity 50ms; opacity: 0 }'
+    document.head.append(style)
+    const b = make()
+    await b.ready
+    await nextFrame()
+    const ended = new Promise(resolve => b.canvas.addEventListener('transitionend', event => resolve(event.propertyName)))
+    b.host.className = 'leaving'
+    if (await Promise.race([ended, wait(1500)]) !== 'opacity') throw new Error('the opacity transition did not run')
+
+    // A transition set from script leaves later axis swaps measured.
+    b.canvas.style.transition = 'opacity 1ms'
+    for (const [css, size] of [
+      ['writing-mode:vertical-rl;width:240px;height:120px', '240x120'],
+      ['writing-mode:horizontal-tb;width:120px;height:240px', '120x240'],
+    ]) {
+      b.host.style.cssText = css
+      for (let i = 0; i < 60 && `${b.canvas.width}x${b.canvas.height}` !== size; i++) await nextFrame()
+      if (`${b.canvas.width}x${b.canvas.height}` !== size) throw new Error(`expected ${size}, got ${b.canvas.width}x${b.canvas.height}`)
+    }
+    return true
+  })
+  await check('moving a badge between writing modes in one turn swaps its canvas', async () => {
+    const NativeObserver = window.ResizeObserver
+    // Some browsers report only content boxes.
+    class ContentObserver {
+      constructor(callback) {
+        this.native = new NativeObserver(entries => callback(entries.map(({ target, contentRect, contentBoxSize }) => ({ target, contentRect, contentBoxSize }))))
+      }
+      observe(target, options) {
+        if (options) throw new TypeError('unsupported box')
+        this.native.observe(target)
+      }
+      disconnect() { this.native.disconnect() }
+    }
+    const { defineBadgecraft } = await import(srcBase + 'element/index.ts')
+    defineBadgecraft()
+    const containers = {}
+    for (const mode of ['vertical-rl', 'horizontal-tb']) {
+      containers[mode] = document.createElement('div')
+      containers[mode].style.cssText = `writing-mode:${mode};inline-size:120px;block-size:240px`
+      document.body.append(containers[mode])
+    }
+    const sizes = { 'vertical-rl': '240x120', 'horizontal-tb': '120x240' }
+    const failed = []
+    for (const Observer of [NativeObserver, ContentObserver]) {
+      window.ResizeObserver = Observer
+      for (const [from, to] of [['vertical-rl', 'horizontal-tb'], ['horizontal-tb', 'vertical-rl']]) {
+        for (const tag of ['div', 'badge-craft']) {
+          const host = document.createElement(tag)
+          host.style.cssText = 'display:block;inline-size:100%;block-size:100%'
+          if (tag === 'badge-craft') host.setAttribute('src', 'data:image/svg+xml,' + encodeURIComponent(art.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')))
+          containers[from].append(host)
+          const badge = tag === 'div' ? new Badge(host, { svg: art }) : host.badge
+          await badge.ready
+          for (const mode of [from, to, from]) {
+            containers[mode].append(host)
+            await nextFrame()
+            // A busy browser can deliver the resize a few frames late.
+            for (let i = 0; i < 60 && `${badge.canvas.width}x${badge.canvas.height}` !== sizes[mode]; i++) await nextFrame()
+            const png = await createImageBitmap(await badge.toBlob())
+            const got = [`${badge.canvas.width}x${badge.canvas.height}`, `${png.width}x${png.height}`]
+            png.close()
+            if (got.some(size => size !== sizes[mode])) failed.push(`${tag} from ${from} in ${mode}: ${got.join('/')}`)
+          }
+          if (tag === 'div') badge.destroy()
+          host.remove()
+          if (host.childElementCount) failed.push(`${tag} kept ${host.childElementCount} elements after destroy`)
+        }
+      }
+    }
+    if (failed.length) throw new Error(failed.join('; '))
+    return true
+  })
+  await check('page updates do not restart a slow fallback decode without native pixel boxes', async () => {
+    const NativeObserver = window.ResizeObserver
+    window.ResizeObserver = class {
+      constructor(callback) {
+        this.native = new NativeObserver(entries => callback(entries.map(({ target, contentRect }) => ({ target, contentRect }))))
+      }
+      observe(target, options) {
+        if (options) throw new TypeError('unsupported box')
+        this.native.observe(target)
+      }
+      disconnect() { this.native.disconnect() }
+    }
+    const decode = HTMLImageElement.prototype.decode
+    let decodes = 0
+    HTMLImageElement.prototype.decode = async function () { decodes++; await wait(300); return decode.call(this) }
+    const b = make()
+    let running = true
+    let step = 0
+    const tick = () => {
+      document.body.style.setProperty('--step', String(++step))
+      if (running) requestAnimationFrame(tick)
+    }
+    tick()
+    const result = await settle(b.ready)
+    running = false
+    return result === 'ready' && decodes === 1 && b.canvas.width === 100 && b.canvas.height === 100
+  }, true)
   await check('fixed grid items mount without a geometry read and still resize', async () => {
     const grid = document.createElement('div')
     grid.style.display = 'grid'
