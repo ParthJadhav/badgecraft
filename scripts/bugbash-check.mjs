@@ -927,6 +927,8 @@ try {
     document.body.append(host)
     const b = new Badge(host, { svg: art })
     const checkSize = async (width, height) => {
+      // A busy browser can deliver the resize a few frames late.
+      for (let i = 0; i < 10 && b.canvas.width !== width; i++) await nextFrame()
       const png = await createImageBitmap(await b.toBlob())
       const { width: pngWidth, height: pngHeight } = png
       png.close()
@@ -994,6 +996,83 @@ try {
     await checkSize(120, 240)
     return true
   })
+  await check('a media query can swap the physical axes of a mounted badge', async () => {
+    // No attribute on the badge or its ancestors changes, and the host keeps
+    // both logical sizes throughout.
+    const style = document.createElement('style')
+    style.textContent = '.badge { writing-mode: vertical-rl }'
+    style.media = 'all'
+    document.head.append(style)
+    const host = document.createElement('div')
+    host.className = 'badge'
+    host.style.cssText = 'inline-size:120px;block-size:240px'
+    document.body.append(host)
+    const b = new Badge(host, { svg: art })
+    await b.ready
+    const sizes = []
+    const record = async width => {
+      for (let i = 0; i < 10 && b.canvas.width !== width; i++) await nextFrame()
+      const png = await createImageBitmap(await b.toBlob())
+      sizes.push(`${b.canvas.width}x${b.canvas.height}/${png.width}x${png.height}`)
+      png.close()
+    }
+    await record(240)
+    for (const [media, width] of [['(max-width: 1px)', 120], ['all', 240]]) {
+      style.media = media
+      await nextFrame()
+      await record(width)
+    }
+    const expected = '240x120/240x120 120x240/120x240 240x120/240x120'
+    if (sizes.join(' ') !== expected) throw new Error(`expected ${expected}, got ${sizes.join(' ')}`)
+    return true
+  })
+  await check('vertical hosts without a width keep the default size', async () => {
+    const mount = display => {
+      const wrap = document.createElement('div')
+      wrap.style.cssText = 'writing-mode:vertical-rl;width:400px;height:300px'
+      const host = document.createElement('div')
+      host.style.cssText = `height:200px;display:${display}`
+      wrap.append(host)
+      document.body.append(wrap)
+      return new Badge(host, { svg: art })
+    }
+    const shown = mount('block')
+    const hidden = mount('none')
+    await nextFrame()
+    hidden.host.style.display = 'block'
+    await Promise.all([shown.ready, hidden.ready])
+    for (let i = 0; i < 3; i++) await nextFrame()
+    const sizes = [shown, hidden].map(b => `${b.host.clientWidth}x${b.host.clientHeight}/${b.canvas.width}x${b.canvas.height}`)
+    if (sizes.some(size => size !== '160x200/160x200')) throw new Error(`got ${sizes.join(' ')}`)
+    return true
+  })
+  await check('page updates do not restart a slow fallback decode without native pixel boxes', async () => {
+    const NativeObserver = window.ResizeObserver
+    window.ResizeObserver = class {
+      constructor(callback) {
+        this.native = new NativeObserver(entries => callback(entries.map(({ contentRect }) => ({ contentRect }))))
+      }
+      observe(target, options) {
+        if (options) throw new TypeError('unsupported box')
+        this.native.observe(target)
+      }
+      disconnect() { this.native.disconnect() }
+    }
+    const decode = HTMLImageElement.prototype.decode
+    let decodes = 0
+    HTMLImageElement.prototype.decode = async function () { decodes++; await wait(300); return decode.call(this) }
+    const b = make()
+    let running = true
+    let step = 0
+    const tick = () => {
+      document.body.style.setProperty('--step', String(++step))
+      if (running) requestAnimationFrame(tick)
+    }
+    tick()
+    const result = await settle(b.ready)
+    running = false
+    return result === 'ready' && decodes === 1 && b.canvas.width === 100 && b.canvas.height === 100
+  }, true)
   await check('fixed grid items mount without a geometry read and still resize', async () => {
     const grid = document.createElement('div')
     grid.style.display = 'grid'

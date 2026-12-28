@@ -290,24 +290,19 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   }
 
   private observe(): void {
-    let measuredMode: string | undefined
+    let axes: MutationObserver | undefined
     const ro = new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1]
       const box = entry.devicePixelContentBoxSize?.[0]
-      if (box) {
-        const { writingMode } = getComputedStyle(this.canvas)
-        measuredMode = writingMode
-        if (writingMode.startsWith('vertical-') || writingMode.startsWith('sideways-')) {
-          this.resize(box.blockSize, box.inlineSize)
-        } else {
-          this.resize(box.inlineSize, box.blockSize)
-        }
-        return
-      }
       const dpr = window.devicePixelRatio || 1
-      this.resize(Math.round(entry.contentRect.width * dpr), Math.round(entry.contentRect.height * dpr))
+      let w = box ? box.inlineSize : Math.round(entry.contentRect.width * dpr)
+      let h = box ? box.blockSize : Math.round(entry.contentRect.height * dpr)
+      if (box && /^(vertical|sideways)-/.test(getComputedStyle(this.canvas).writingMode)) [w, h] = [h, w]
+      this.resize(w, h)
+      if (!axes && w > 0 && h > 0) axes = this.fixAxes(observeSize)
     })
     const observeSize = () => {
+      ro.disconnect()
       try {
         ro.observe(this.canvas, { box: 'device-pixel-content-box' })
       } catch {
@@ -316,23 +311,6 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     }
     observeSize()
     this.cleanups.push(() => ro.disconnect())
-
-    // Inherited styles and ancestor selectors can swap physical axes without
-    // changing either logical size. Reobserve to get a fresh native pixel box.
-    if (typeof MutationObserver !== 'undefined') {
-      const modes = new MutationObserver(() => {
-        if (measuredMode !== undefined && measuredMode === getComputedStyle(this.canvas).writingMode) return
-        ro.disconnect()
-        observeSize()
-      })
-      let element: Element | null = this.canvas
-      while (element) {
-        modes.observe(element, { attributes: true })
-        const parent: ParentNode | null = element.parentNode
-        element = parent instanceof ShadowRoot ? parent.host : element.parentElement
-      }
-      this.cleanups.push(() => modes.disconnect())
-    }
 
     const restore = () => this.invalidate()
     this.canvas.addEventListener('contextrestored', restore)
@@ -358,6 +336,33 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       io.observe(this.canvas)
       this.cleanups.push(() => io.disconnect())
     }
+  }
+
+  /**
+   * ResizeObserver compares logical sizes, so it skips a writing-mode change that
+   * only swaps width and height. Keep the canvas horizontal to make them physical.
+   * Wait for a real size: until then this could stretch a host without a width.
+   */
+  private fixAxes(remeasure: () => void): MutationObserver | undefined {
+    if (typeof MutationObserver === 'undefined') return
+    const { style } = this.canvas
+    const measured = getComputedStyle(this.canvas).writingMode
+    const fix = () => {
+      if (style.getPropertyValue('writing-mode') === 'horizontal-tb' && style.getPropertyPriority('writing-mode')) return
+      style.setProperty('writing-mode', 'horizontal-tb', 'important')
+    }
+    // Callers can edit the inline style. Fix it again before the next layout.
+    const axes = new MutationObserver(fix)
+    this.cleanups.push(() => axes.disconnect())
+    // Changing the observed box during delivery would report a feedback-loop error.
+    requestAnimationFrame(() => {
+      if (this.destroyed) return
+      const changed = getComputedStyle(this.canvas).writingMode !== measured
+      fix()
+      axes.observe(this.canvas, { attributeFilter: ['style'] })
+      if (changed) remeasure()
+    })
+    return axes
   }
 
   private resize(w: number, h: number): void {
