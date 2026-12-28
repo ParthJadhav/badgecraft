@@ -73,6 +73,15 @@ describe('public numeric options', () => {
     expect(parseColor('rgb(300, -12, 127.5)')).toEqual([1, 0, .5])
     expect(parseColor('#ffoops')).toEqual([1, 1, 1])
   })
+  it('parses numeric RGB colours without a canvas and ignores alpha', () => {
+    expect(parseColor('rgb(200 0 0)')).toEqual([200 / 255, 0, 0])
+    expect(parseColor('RGBA(100%, 12.5%, 0%, .4)')).toEqual([1, .125, 0])
+    expect(parseColor('rgb(.5 127.5 255 / 50%)')).toEqual([.5 / 255, .5, 1])
+  })
+  it('uses the supplied fallback for complex or incomplete RGB without a canvas', () => {
+    expect(parseColor('rgb(calc(255 - 55) 0 0)', [0, 1, 0])).toEqual([0, 1, 0])
+    expect(parseColor('rgb(200 0 0) trailing', [0, 1, 0])).toEqual([0, 1, 0])
+  })
 })
 
 it('keys procedural environments and redraws by the first eight light slots in order', () => {
