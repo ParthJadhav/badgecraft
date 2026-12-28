@@ -258,6 +258,26 @@ describe('reduced motion', () => {
     expect(badge.frame(1 / 60)).toBe(false)
   })
 
+  it('resumes floating after a spin unless reduced motion was enabled mid-spin', () => {
+    let reduced = false
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: reduced }) })
+
+    function runSpin(idle: 'none' | 'float', limit: number, reduceDuringSpin = false) {
+      const badge = createBadge({ idle })
+      badge.spin()
+      for (let frame = 1; frame <= limit; frame++) {
+        if (reduceDuringSpin && frame === 2) reduced = true
+        if (!badge.frame(1 / 60)) return frame
+      }
+      return null
+    }
+
+    const settled = runSpin('none', 600)
+    expect.assert(settled !== null && settled > 2)
+    expect(runSpin('float', settled + 10)).toBeNull()
+    expect(runSpin('float', settled + 10, true)).toBe(settled)
+  })
+
   it('allows motion without matchMedia or a window', () => {
     const badge = createBadge({ idle: 'shine' })
     expect(badge.frame(1 / 60)).toBe(true)
