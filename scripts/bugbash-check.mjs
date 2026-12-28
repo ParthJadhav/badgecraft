@@ -921,6 +921,27 @@ try {
     const b = new Badge(host, {svg:art}); document.body.append(host)
     return await settle(b.ready) === 'ready' && host.getAttribute('role') === 'img'
   })
+  await check('canvas and PNG keep physical dimensions across writing modes', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'writing-mode:vertical-rl;width:240px;height:120px'
+    document.body.append(host)
+    const b = new Badge(host, { svg: art })
+    const checkSize = async (width, height) => {
+      const png = await createImageBitmap(await b.toBlob())
+      const { width: pngWidth, height: pngHeight } = png
+      png.close()
+      if (b.canvas.width !== width || b.canvas.height !== height || pngWidth !== width || pngHeight !== height) {
+        throw new Error(`expected ${width}×${height}, got canvas ${b.canvas.width}×${b.canvas.height} and PNG ${pngWidth}×${pngHeight}`)
+      }
+    }
+    await b.ready
+    await checkSize(240, 120)
+    host.style.writingMode = 'horizontal-tb'
+    host.style.width = '180px'
+    await nextFrame()
+    await checkSize(180, 120)
+    return true
+  })
   await check('fixed grid items mount without a geometry read and still resize', async () => {
     const grid = document.createElement('div')
     grid.style.display = 'grid'

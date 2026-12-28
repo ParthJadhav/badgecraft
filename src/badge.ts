@@ -293,10 +293,17 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     const ro = new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1]
       const box = entry.devicePixelContentBoxSize?.[0]
+      if (box) {
+        const { writingMode } = getComputedStyle(this.canvas)
+        if (writingMode.startsWith('vertical-') || writingMode.startsWith('sideways-')) {
+          this.resize(box.blockSize, box.inlineSize)
+        } else {
+          this.resize(box.inlineSize, box.blockSize)
+        }
+        return
+      }
       const dpr = window.devicePixelRatio || 1
-      const w = box ? box.inlineSize : Math.round(entry.contentRect.width * dpr)
-      const h = box ? box.blockSize : Math.round(entry.contentRect.height * dpr)
-      this.resize(w, h)
+      this.resize(Math.round(entry.contentRect.width * dpr), Math.round(entry.contentRect.height * dpr))
     })
     try {
       ro.observe(this.canvas, { box: 'device-pixel-content-box' })

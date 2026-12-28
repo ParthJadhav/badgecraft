@@ -75,6 +75,36 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('canvas sizing', () => {
+  it.each(['vertical-rl', 'vertical-lr', 'sideways-rl', 'sideways-lr'])(
+    'maps native device pixels to physical axes in %s', async (writingMode) => {
+      const badge = createBadge()
+      const style = { writingMode }
+      vi.stubGlobal('getComputedStyle', () => style)
+      const entry = {
+        devicePixelContentBoxSize: [{ inlineSize: 121, blockSize: 241 }],
+        contentRect: { width: 240, height: 120 },
+      }
+      resize([entry])
+      await badge.ready
+      expect(badge.canvas).toMatchObject({ width: 241, height: 121 })
+
+      style.writingMode = 'horizontal-tb'
+      resize([entry])
+      expect(badge.canvas).toMatchObject({ width: 121, height: 241 })
+    },
+  )
+
+  it('keeps contentRect physical when scaling by DPR in vertical writing', async () => {
+    const badge = createBadge()
+    vi.stubGlobal('getComputedStyle', () => ({ writingMode: 'vertical-rl' }))
+    vi.stubGlobal('window', { devicePixelRatio: 1.5 })
+    resizeCanvas(161, 81)
+    await badge.ready
+    expect(badge.canvas).toMatchObject({ width: 242, height: 122 })
+  })
+})
+
 describe('flat fallback lifecycle and exports', () => {
   it.each(['float', 'shine'] as const)('redraws once for an update without continuing idle %s', async (idle) => {
     const badge = createBadge({ idle, quality: 64 })
