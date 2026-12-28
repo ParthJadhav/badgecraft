@@ -982,6 +982,16 @@ try {
     document.body.classList.remove('vertical')
     await nextFrame()
     await checkSize(120, 240)
+
+    // A data attribute alone can flip the axes without changing logical sizes.
+    style.textContent = '[data-vertical] { writing-mode: vertical-rl }'
+    host.style.cssText = 'inline-size:120px;block-size:240px'
+    host.setAttribute('data-vertical', '')
+    await nextFrame()
+    await checkSize(240, 120)
+    host.removeAttribute('data-vertical')
+    await nextFrame()
+    await checkSize(120, 240)
     return true
   })
   await check('fixed grid items mount without a geometry read and still resize', async () => {

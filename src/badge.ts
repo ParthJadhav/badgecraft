@@ -327,7 +327,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       })
       let element: Element | null = this.canvas
       while (element) {
-        modes.observe(element, { attributeFilter: ['style', 'class'] })
+        modes.observe(element, { attributes: true })
         const parent: ParentNode | null = element.parentNode
         element = parent instanceof ShadowRoot ? parent.host : element.parentElement
       }
