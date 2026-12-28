@@ -451,6 +451,34 @@ try {
         '<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 20 20"><symbol id="s" viewBox="0 0 20 20" inkscape:label="Bar"><rect x="10" width="10" height="20" fill="#e33"/></symbol><use href="#s"/></svg>',
         '<svg viewBox="0 0 20 20"><rect x="10" width="10" height="20" fill="#e33"/></svg>',
       ],
+      'a percentage x on <use>': [
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><defs><rect id="s" width="25" height="40" fill="#e33"/></defs><use href="#s" x="50%"/></svg>',
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><rect x="50" width="25" height="40" fill="#e33"/></svg>',
+      ],
+      'a percentage y on <use> in a wide, offset viewBox': [
+        '<svg viewBox="-50 20 200 100"><rect x="-50" y="20" width="200" height="100" fill="#36c"/><defs><rect id="s" width="25" height="40" fill="#e33"/></defs><use href="#s" y="50%"/></svg>',
+        '<svg viewBox="-50 20 200 100"><rect x="-50" y="20" width="200" height="100" fill="#36c"/><rect y="50" width="25" height="40" fill="#e33"/></svg>',
+      ],
+      'pixel offsets on <use>': [
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><defs><rect id="s" width="25" height="40" fill="#e33"/></defs><use href="#s" x="50px" y="30px"/></svg>',
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><rect x="50" y="30" width="25" height="40" fill="#e33"/></svg>',
+      ],
+      'numeric offsets on <use>': [
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><defs><rect id="s" width="25" height="40" fill="#e33"/></defs><use href="#s" x="50" y="30"/></svg>',
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><rect x="50" y="30" width="25" height="40" fill="#e33"/></svg>',
+      ],
+      'a percentage offset after the transform on <use>': [
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><defs><rect id="s" width="25" height="40" fill="#e33"/></defs><use href="#s" x="50%" transform="translate(0 20) scale(.8)"/></svg>',
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><rect x="50" transform="translate(0 20) scale(.8)" width="25" height="40" fill="#e33"/></svg>',
+      ],
+      'a percentage offset on <use> inside a symbol': [
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><defs><rect id="s" width="25" height="40" fill="#e33"/></defs><symbol id="i" viewBox="0 0 200 200"><use href="#s" x="50%" y="25%"/></symbol><use href="#i"/></svg>',
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><rect x="50" y="25" width="12.5" height="20" fill="#e33"/></svg>',
+      ],
+      'a percentage offset on <use> without a viewBox': [
+        '<svg width="200" height="100"><rect width="200" height="100" fill="#36c"/><defs><rect id="s" width="25" height="40" fill="#e33"/></defs><use href="#s" x="50%" y="50%"/></svg>',
+        '<svg viewBox="0 0 200 100"><rect width="200" height="100" fill="#36c"/><rect x="100" y="50" width="25" height="40" fill="#e33"/></svg>',
+      ],
       'xml:space on the root': [
         '<svg viewBox="0 0 40 20" xml:space="preserve"><text y="16" font-size="16" fill="#e33">H    H</text></svg>',
         // Chrome only applies xml:space on the text itself, so the equivalent keeps it on an ancestor.
