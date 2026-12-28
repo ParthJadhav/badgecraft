@@ -954,6 +954,11 @@ try {
     host.style.width = '240px'
     await nextFrame()
     await checkSize(240, 120)
+    b.canvas.style.writingMode = 'horizontal-tb'
+    host.style.width = '120px'
+    host.style.height = '240px'
+    await nextFrame()
+    await checkSize(120, 240)
     return true
   })
   await check('fixed grid items mount without a geometry read and still resize', async () => {
