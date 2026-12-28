@@ -36,7 +36,8 @@ function readStart(): Start {
 interface Notice {
   id: number
   text: string
-  undo?: boolean
+  /** The state this notice's reset produced; Undo is offered only while it is current. */
+  reset?: StudioState
 }
 
 const EXPORT_SIZES = [128, 256, 512, 1024, 2048] as const
@@ -52,13 +53,15 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
   const preview = !history.hasEdited && (start.fromLink || pending)
   const [storageOk, setStorageOk] = useState(start.storageOk)
   const [notice, setNotice] = useState<Notice | null>(start.message ? { id: 0, text: start.message } : null)
+  // Once another change supersedes the reset, its Undo would reverse that change instead.
+  if (notice?.reset && notice.reset !== present) setNotice(null)
   const [codeOpen, setCodeOpen] = useState(false)
   const [exportSize, setExportSize] = useState<number>(1024)
   const [exporting, setExporting] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const importToken = useRef(0)
 
-  const notify = useCallback((text: string, undo = false) => setNotice((previous) => ({ id: (previous?.id ?? 0) + 1, text, undo })), [])
+  const notify = useCallback((text: string, reset?: StudioState) => setNotice((previous) => ({ id: (previous?.id ?? 0) + 1, text, reset })), [])
   const edit: Edit = useCallback((patch, key) => dispatch({ type: 'edit', patch, key, at: performance.now() }), [])
   const source = artworkSource(committed, library)
 
@@ -154,7 +157,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
 
   useEffect(() => {
     if (!notice) return
-    const timer = setTimeout(() => setNotice(null), notice.undo ? 6000 : 3200)
+    const timer = setTimeout(() => setNotice(null), notice.reset ? 6000 : 3200)
     return () => clearTimeout(timer)
   }, [notice])
 
@@ -172,8 +175,9 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
   }
 
   const reset = () => {
-    dispatch({ type: 'replace', state: defaultState() })
-    notify('Reset to the starting badge.', true)
+    const state = defaultState()
+    dispatch({ type: 'replace', state })
+    notify('Reset to the starting badge.', state)
   }
 
   const saveLabel = !storageOk ? 'Not saved: browser storage is blocked' : pending ? 'Fix the artwork to save' : preview ? 'Preview · Edit to save' : 'Saved on this device'
@@ -230,7 +234,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
         {notice && (
           <div className="toast" key={notice.id}>
             <span>{notice.text}</span>
-            {notice.undo && (
+            {notice.reset && (
               <button type="button" className="toast-action" onClick={() => { dispatch({ type: 'undo' }); setNotice(null) }}>
                 Undo
               </button>
