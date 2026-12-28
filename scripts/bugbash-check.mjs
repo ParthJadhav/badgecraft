@@ -1062,6 +1062,33 @@ try {
     if (failed.length) throw new Error(failed.join('; '))
     return true
   })
+  for (const fallback of [false, true]) {
+    await check(`a failed load is reported once in every writing mode${fallback ? ' without WebGL2' : ''}`, async () => {
+      const failed = []
+      for (const mode of ['horizontal-tb', 'vertical-rl', 'vertical-lr']) {
+        for (const svg of ['', 'data:image/svg+xml,<svg><path']) {
+          const host = document.createElement('div')
+          host.style.cssText = `writing-mode:${mode};width:240px;height:120px`
+          document.body.append(host)
+          let errors = 0
+          const b = new Badge(host, { svg, onError() { errors++ } })
+          const result = await settle(b.ready)
+          for (let i = 0; i < 10; i++) await nextFrame()
+          if (result !== 'rejected' || errors !== 1) failed.push(`${mode} "${svg}": ${result}, ${errors} errors`)
+          // New artwork still recovers the same badge at the right size.
+          b.update({ svg: art })
+          for (let i = 0; i < 100 && !b.isReady; i++) await nextFrame()
+          if (!b.isReady || errors !== 1 || b.canvas.width !== 240 || b.canvas.height !== 120) {
+            failed.push(`${mode} "${svg}": no recovery, ${errors} errors, ${b.canvas.width}x${b.canvas.height}`)
+          }
+          b.destroy()
+          host.remove()
+        }
+      }
+      if (failed.length) throw new Error(failed.join('; '))
+      return true
+    }, fallback)
+  }
   await check('vertical hosts without a width keep the default size', async () => {
     const mount = display => {
       const wrap = document.createElement('div')

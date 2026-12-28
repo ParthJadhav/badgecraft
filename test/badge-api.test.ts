@@ -181,6 +181,28 @@ describe('canvas sizing', () => {
         expect(badge.canvas).toMatchObject({ width: to.width, height: to.height })
       },
     )
+
+    it.each([vertical, horizontal])(
+      'reports a failed load once in $writingMode and retries at a new size', async (from) => {
+        host = from
+        decodeImage.mockRejectedValueOnce(new Error('broken artwork'))
+        const onError = vi.fn()
+        createBadge({ onError }).ready.catch(() => {})
+        layout()
+        await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
+        for (let i = 0; i < 3; i++) {
+          runFrame()
+          await new Promise((resolve) => setTimeout(resolve))
+        }
+        expect(decodeImage).toHaveBeenCalledOnce()
+        expect(onError).toHaveBeenCalledOnce()
+
+        host = { ...from, width: 300 }
+        runFrame()
+        await vi.waitFor(() => expect(draw).toHaveBeenCalled())
+        expect(onError).toHaveBeenCalledOnce()
+      },
+    )
   })
 })
 

@@ -291,6 +291,8 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
 
   private observe(): void {
     let axes: MutationObserver | undefined
+    let width = -1
+    let height = -1
     const ro = new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1]
       const box = entry.devicePixelContentBoxSize?.[0]
@@ -300,6 +302,10 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       if (box && /^(vertical|sideways)-/.test(getComputedStyle(this.canvas).writingMode)) [w, h] = [h, w]
       // Drawing can call onReady, which may change the writing mode. Read it first.
       if (!axes && w > 0 && h > 0) axes = this.fixAxes(observeSize)
+      // Fixing the axes reports the same size again. Resizing would restart a failed load.
+      if (w === width && h === height) return
+      width = w
+      height = h
       this.resize(w, h)
     })
     const observeSize = () => {
