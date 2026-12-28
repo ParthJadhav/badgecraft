@@ -565,6 +565,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
     this.time += dt
     const s = this.resolved.render
     const reduced = prefersReducedMotion()
+    const canFloat = s.idle === 'float' && !reduced && !s.locked
     let moving = false
     const before = this.pitch.x + this.yaw.x * 1e3 + this.shine * 1e7
 
@@ -575,7 +576,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         const max = reduced ? s.tiltMax * 0.4 : s.tiltMax
         tp = this.hover.y * max
         ty = this.hover.x * max
-      } else if (s.idle === 'float' && !reduced && !s.locked) {
+      } else if (canFloat) {
         tp = Math.sin(this.time * 0.9) * 4
         ty = Math.sin(this.time * 0.6 + 1.3) * 7
         moving = true
@@ -604,6 +605,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       if (!a && !b && this.spinning) {
         this.spinning = false
         this.yaw.x = this.yaw.target = ((this.yaw.x % 360) + 360) % 360
+        moving = canFloat
       }
       moving = moving || a || b
     }
