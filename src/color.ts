@@ -2,6 +2,15 @@ export type RGB = [number, number, number]
 
 let probe: CanvasRenderingContext2D | null | undefined
 
+const channel = String.raw`[+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?%?`
+const commaRgb = String.raw`${channel}(?:\s*,\s*${channel}){2,3}`
+const spaceRgb = String.raw`${channel}(?:\s+${channel}){2}(?:\s*\/\s*${channel})?`
+const numericRgb = new RegExp(String.raw`^rgba?\(\s*(?:${commaRgb}|${spaceRgb})\s*\)$`, 'i')
+
+function isSimpleColor(color: string): boolean {
+  return color.startsWith('#') || numericRgb.test(color)
+}
+
 function normalizeWithCanvas(color: string): string | null {
   if (probe === undefined) {
     probe = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null
@@ -17,7 +26,7 @@ function normalizeWithCanvas(color: string): string | null {
   if (a !== b) return null
   // Modern CSS colours (oklch, lab, color(display-p3 ...)) need conversion
   // through the canvas's sRGB pixel buffer; fillStyle may preserve their syntax.
-  if (!/^#|^rgba?\(/i.test(a)) {
+  if (!isSimpleColor(a)) {
     probe.clearRect(0, 0, 1, 1)
     probe.fillRect(0, 0, 1, 1)
     const p = probe.getImageData(0, 0, 1, 1).data
@@ -30,7 +39,7 @@ function normalizeWithCanvas(color: string): string | null {
 export function parseColor(color: string | undefined, fallback: RGB = [1, 1, 1]): RGB {
   if (!color) return fallback
   let c = color.trim()
-  const normalized = /^#|^rgba?\(/i.test(c) ? c : normalizeWithCanvas(c)
+  const normalized = isSimpleColor(c) ? c : normalizeWithCanvas(c)
   if (!normalized) return fallback
   c = normalized
   if (c[0] === '#') {
@@ -43,12 +52,9 @@ export function parseColor(color: string | undefined, fallback: RGB = [1, 1, 1])
     }
     return fallback
   }
-  const m = c.match(/rgba?\(([^)]+)\)/i)
-  if (m) {
-    const parts = m[1].split(/[\s,/]+/).filter(Boolean)
-    const ch = parts.slice(0, 3).map((p) => (p.endsWith('%') ? parseFloat(p) / 100 : parseFloat(p) / 255))
-    if (ch.length === 3 && ch.every((v) => Number.isFinite(v))) return ch.map((v) => Math.max(0, Math.min(1, v))) as RGB
-  }
+  const parts = c.slice(c.indexOf('(') + 1, -1).trim().split(/[\s,/]+/)
+  const ch = parts.slice(0, 3).map((p) => (p.endsWith('%') ? parseFloat(p) / 100 : parseFloat(p) / 255))
+  if (ch.every((v) => Number.isFinite(v))) return ch.map((v) => Math.max(0, Math.min(1, v))) as RGB
   return fallback
 }
 

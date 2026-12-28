@@ -854,6 +854,11 @@ try {
     const [r,g,b] = parseColor('color(srgb 1 0 0)')
     return r > .99 && g < .01 && b < .01
   })
+  await check('calculated RGB material channels match numeric channels', async () => {
+    const {parseColor} = await import(srcBase + 'color.ts')
+    const expected = parseColor('rgb(200 0 0)')
+    return parseColor('rgb(calc(255 - 55) 0 0)').every((channel, i) => channel === expected[i])
+  })
   await check('oversized environment fails cleanly before GPU upload', async () => {
     const errors = []
     const b = make({onError(error) { errors.push(error.message) }})
