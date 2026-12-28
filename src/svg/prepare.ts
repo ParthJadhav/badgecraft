@@ -165,6 +165,15 @@ function copyAttribute(to: Element, attr: Attr): void {
   to.setAttributeNS(attr.namespaceURI, attr.name, attr.value)
 }
 
+/**
+ * An offset in user units, because transforms reject percentages and units.
+ * Those resolve against the nearest viewport, so the <use> must be in the document.
+ */
+function useOffset(use: Element, axis: 'x' | 'y'): number {
+  const number = Number(use.getAttribute(axis) ?? 0)
+  return Number.isFinite(number) ? number : (use as SVGUseElement)[axis].baseVal.value
+}
+
 /** Replace <use> with real copies so every instance can be styled independently. */
 function inlineUses(root: Element): void {
   // Copies keep their ids so "#id" CSS still matches them. Look targets up
@@ -175,6 +184,8 @@ function inlineUses(root: Element): void {
     const uses = [...root.getElementsByTagNameNS(SVG_NS, 'use')].filter((u) => !u.closest(NON_RENDERED))
     if (uses.length === 0) return
     for (const use of uses) {
+      // Went away with a <use> around it, whose children are never drawn.
+      if (!root.contains(use)) continue
       const href = hrefOf(use)
       const target = href?.startsWith('#') ? targets.get(href.slice(1)) : null
       if (!target || target.contains(use)) {
@@ -182,14 +193,12 @@ function inlineUses(root: Element): void {
         continue
       }
       const doc = use.ownerDocument
-      const x = use.getAttribute('x') ?? '0'
-      const y = use.getAttribute('y') ?? '0'
       const group = doc.createElementNS(SVG_NS, 'g')
       for (const attr of [...use.attributes]) {
         if (['href', 'xlink:href', 'x', 'y', 'width', 'height', 'transform'].includes(attr.name)) continue
         copyAttribute(group, attr)
       }
-      const transform = `${use.getAttribute('transform') ?? ''} translate(${x} ${y})`.trim()
+      const transform = `${use.getAttribute('transform') ?? ''} translate(${useOffset(use, 'x')} ${useOffset(use, 'y')})`.trim()
       group.setAttribute('transform', transform)
       if (target.localName === 'symbol') {
         const inner = doc.createElementNS(SVG_NS, 'svg')
@@ -477,10 +486,12 @@ export function prepareSvg(source: string, options: PrepareOptions, size: number
   ;(document.body ?? document.documentElement).appendChild(host)
 
   try {
-    inlineUses(root)
     scopeRootRules(root)
     shadow.appendChild(root)
     let box = readViewBox(root)
+    // Percentages must resolve against the artwork's box, not the size of our host.
+    if (box) root.setAttribute('viewBox', box.join(' '))
+    inlineUses(root)
     if (!box) {
       const bb = (root as SVGGraphicsElement).getBBox?.()
       box = bb && bb.width > 0 && bb.height > 0 ? [bb.x, bb.y, bb.width, bb.height] : [0, 0, 100, 100]
