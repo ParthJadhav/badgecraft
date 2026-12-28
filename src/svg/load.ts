@@ -70,10 +70,12 @@ export async function loadSvgSource(input: string | SVGElement): Promise<string>
   if (!s) throw new Error('badgecraft: SVG source is empty')
   if (s.startsWith('<')) return s
   if (/^data:/i.test(s)) return shareDataUrlDecode(s, () => {
-    const comma = s.indexOf(',')
+    // A literal # starts the URL fragment; hashes in the artwork are encoded as %23.
+    const data = s.split('#', 1)[0]
+    const comma = data.indexOf(',')
     if (comma < 0) throw new Error('badgecraft: invalid SVG data URL')
-    const meta = s.slice(0, comma)
-    const body = decodeURIComponent(s.slice(comma + 1))
+    const meta = data.slice(0, comma)
+    const body = decodeURIComponent(data.slice(comma + 1))
     if (!/;base64\s*$/i.test(meta)) return body
     const binary = atob(body)
     const bytes = new Uint8Array(binary.length)

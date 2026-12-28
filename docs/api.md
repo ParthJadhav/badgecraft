@@ -108,9 +108,11 @@ idle animation is disabled under reduced motion, and hover tilt is reduced.
 
 ## Source, capability and quality boundaries
 
-The browser SVG input accepts markup, a URL, a data URL or an SVG element. Fetches
-obey the site's origin/CORS policy. SVGs are static images: scripts, event
-handlers, embedded HTML, animations and external SVG references are stripped.
+The browser SVG input accepts markup, a URL, a data URL or an SVG element.
+A literal `#` in a data URL starts its fragment, which is ignored, so write hashes
+in the artwork as `%23`. Fetches obey the site's origin/CORS policy. SVGs are
+static images: scripts, event handlers, embedded HTML, animations and external SVG
+references are stripped.
 Use self-contained images and paths for consistent fonts and asset rendering.
 After changing an SVG element in place, pass serialized markup or a new element
 as the updated source. Custom elements observe inline artwork changes, including SVG
