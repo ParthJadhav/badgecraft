@@ -31,6 +31,17 @@ const cases: [string, () => FakeElement, string[]][] = [
     () => el('svg', { width: '200', height: '100' }, shape(), use({ x: '50%', y: '50%' })),
     ['translate(100 50)'],
   ],
+  // Browsers never draw what is inside a <use>, and expanding the outer one detaches it.
+  [
+    'a percentage on a <use> around another one',
+    () => el('svg', square, shape(), el('use', { href: '#s', x: '10%' }, use({ x: '50%' }))),
+    ['translate(10 0)'],
+  ],
+  [
+    'a percentage next to a <use> with a missing target around another one',
+    () => el('svg', square, shape(), el('use', { href: '#missing' }, use({ x: '50%' })), use({ x: '20%' })),
+    ['translate(20 0)'],
+  ],
 ]
 const frame = { path: 'M0 0H100V100H0Z', material: 'metal' as const, innerRing: 0.02, padding: 0.1 }
 

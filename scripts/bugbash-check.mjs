@@ -479,6 +479,10 @@ try {
         '<svg width="200" height="100"><rect width="200" height="100" fill="#36c"/><defs><rect id="s" width="25" height="40" fill="#e33"/></defs><use href="#s" x="50%" y="50%"/></svg>',
         '<svg viewBox="0 0 200 100"><rect width="200" height="100" fill="#36c"/><rect x="100" y="50" width="25" height="40" fill="#e33"/></svg>',
       ],
+      'a percentage offset on <use> inside another <use>': [
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><defs><rect id="s" width="25" height="40" fill="#e33"/></defs><use href="#s"><use href="#s" x="50%"/></use></svg>',
+        '<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#36c"/><rect width="25" height="40" fill="#e33"/></svg>',
+      ],
       'xml:space on the root': [
         '<svg viewBox="0 0 40 20" xml:space="preserve"><text y="16" font-size="16" fill="#e33">H    H</text></svg>',
         // Chrome only applies xml:space on the text itself, so the equivalent keeps it on an ancestor.

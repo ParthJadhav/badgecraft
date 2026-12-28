@@ -31,14 +31,15 @@ export class FakeElement {
   get y() { return this.length('y') }
   get width() { return this.length('width') }
   get height() { return this.length('height') }
-  /** Like browsers, resolve a length only once the element is in the document. */
   private length(name: 'x' | 'y' | 'width' | 'height') {
-    return { baseVal: { value: this.isConnected ? this.resolveLength(name) : 0 } }
+    return { baseVal: { value: this.resolveLength(name) } }
   }
   private resolveLength(name: 'x' | 'y' | 'width' | 'height'): number {
     const size = name === 'width' || name === 'height'
     const value = this.getAttribute(name) ?? (size ? '100%' : '0')
     const [, number, unit] = /^([-+.\de]+?)(%|px|in|)$/.exec(value.trim())!
+    // Like Chrome, refuse a percentage that has no document to resolve against.
+    if (unit === '%' && !this.isConnected) throw new Error('NotSupportedError: Could not resolve relative length.')
     if (unit === '%') return Number(number) / 100 * this.viewportSide(name === 'x' || name === 'width' ? 'width' : 'height')
     return Number(number) * (unit === 'in' ? 96 : 1)
   }

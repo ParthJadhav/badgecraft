@@ -184,6 +184,8 @@ function inlineUses(root: Element): void {
     const uses = [...root.getElementsByTagNameNS(SVG_NS, 'use')].filter((u) => !u.closest(NON_RENDERED))
     if (uses.length === 0) return
     for (const use of uses) {
+      // Went away with a <use> around it, whose children are never drawn.
+      if (!root.contains(use)) continue
       const href = hrefOf(use)
       const target = href?.startsWith('#') ? targets.get(href.slice(1)) : null
       if (!target || target.contains(use)) {
