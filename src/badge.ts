@@ -290,7 +290,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
   }
 
   private observe(): void {
-    let axes: MutationObserver | undefined
+    let watching = false
     let width = -1
     let height = -1
     const ro = new ResizeObserver((entries) => {
@@ -300,15 +300,17 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
       let w = box ? box.inlineSize : Math.round(entry.contentRect.width * dpr)
       let h = box ? box.blockSize : Math.round(entry.contentRect.height * dpr)
       if (box && /^(vertical|sideways)-/.test(getComputedStyle(this.canvas).writingMode)) [w, h] = [h, w]
-      // Drawing can call onReady, which may change the writing mode. Read it first.
-      if (!axes && w > 0 && h > 0) axes = this.fixAxes(observeSize)
-      // Fixing the axes reports the same size again. Resizing would restart a failed load.
+      if (box && !watching && w > 0 && h > 0) {
+        watching = true
+        this.watchWritingMode(measure)
+      }
+      // Measuring again can report the same size. Resizing would restart a failed load.
       if (w === width && h === height) return
       width = w
       height = h
       this.resize(w, h)
     })
-    const observeSize = () => {
+    const measure = () => {
       ro.disconnect()
       try {
         ro.observe(this.canvas, { box: 'device-pixel-content-box' })
@@ -316,7 +318,7 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
         ro.observe(this.canvas)
       }
     }
-    observeSize()
+    measure()
     this.cleanups.push(() => ro.disconnect())
 
     const restore = () => this.invalidate()
@@ -347,29 +349,26 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
 
   /**
    * ResizeObserver compares logical sizes, so it skips a writing-mode change that
-   * only swaps width and height. Keep the canvas horizontal to make them physical.
-   * Wait for a real size: until then this could stretch a host without a width.
+   * only swaps width and height. Logical intrinsic sizes swap with the writing mode
+   * too, and a transition on one reports that. They only affect size containment,
+   * so the canvas layout stays the same.
    */
-  private fixAxes(remeasure: () => void): MutationObserver | undefined {
-    if (typeof MutationObserver === 'undefined') return
-    const { style } = this.canvas
-    const measured = getComputedStyle(this.canvas).writingMode
-    const fix = () => {
-      if (style.getPropertyValue('writing-mode') === 'horizontal-tb' && style.getPropertyPriority('writing-mode')) return
-      style.setProperty('writing-mode', 'horizontal-tb', 'important')
+  private watchWritingMode(measure: () => void): void {
+    const remeasure = () => { if (!this.destroyed) measure() }
+    for (const type of ['transitionrun', 'transitionstart', 'transitionend', 'transitioncancel'] as const) {
+      this.canvas.addEventListener(type, (event) => {
+        if (event.propertyName !== 'contain-intrinsic-width') return
+        // Hosts may listen for their own transitions.
+        event.stopPropagation()
+        remeasure()
+      })
     }
-    // Callers can edit the inline style. Fix it again before the next layout.
-    const axes = new MutationObserver(fix)
-    this.cleanups.push(() => axes.disconnect())
-    // Changing the observed box during delivery would report a feedback-loop error.
-    requestAnimationFrame(() => {
-      if (this.destroyed) return
-      fix()
-      axes.observe(this.canvas, { attributeFilter: ['style'] })
-      // The last reported size was logical, so a swap later in this frame could match it.
-      if (measured !== 'horizontal-tb') remeasure()
-    })
-    return axes
+    // Keep the page's own canvas transitions. `none` can't be part of a list.
+    const own = getComputedStyle(this.canvas).transition.replace(/^none/, 'opacity')
+    this.canvas.style.cssText += ';contain-intrinsic-inline-size:1px;contain-intrinsic-block-size:2px;' +
+      `transition:${own},contain-intrinsic-width 1ms!important`
+    // Another observer may have changed the mode after this size was measured.
+    requestAnimationFrame(remeasure)
   }
 
   private resize(w: number, h: number): void {
