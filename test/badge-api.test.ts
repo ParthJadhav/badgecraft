@@ -90,7 +90,7 @@ describe('canvas sizing', () => {
       expect(badge.canvas).toMatchObject({ width: 241, height: 121 })
 
       style.writingMode = 'horizontal-tb'
-      resize([entry])
+      resize([{ ...entry, contentRect: { width: 120, height: 240 } }])
       expect(badge.canvas).toMatchObject({ width: 121, height: 241 })
     },
   )

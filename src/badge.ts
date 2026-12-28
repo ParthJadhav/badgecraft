@@ -148,7 +148,9 @@ export class Badgecraft implements BadgecraftHandle, FrameTask {
 
     this.canvas = document.createElement('canvas')
     this.canvas.setAttribute('aria-hidden', 'true')
-    this.canvas.style.cssText = 'display:block;width:100%;height:100%;'
+    // Keep the bitmap's axes stable. If it inherits a writing-mode change
+    // while width and height swap, ResizeObserver sees no logical resize.
+    this.canvas.style.cssText = 'display:block;width:100%;height:100%;writing-mode:horizontal-tb;'
     // Zero until the first layout so nothing is baked at a guessed size.
     this.canvas.width = 0
     this.canvas.height = 0

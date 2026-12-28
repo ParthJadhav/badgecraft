@@ -936,10 +936,24 @@ try {
     }
     await b.ready
     await checkSize(240, 120)
+    // Swapping the physical dimensions preserves both logical sizes, so
+    // ResizeObserver may deliver nothing for this writing-mode change.
+    host.style.cssText = 'writing-mode:horizontal-tb;width:120px;height:240px'
+    await nextFrame()
+    await checkSize(120, 240)
+    host.style.cssText = 'writing-mode:vertical-rl;width:240px;height:120px'
+    await nextFrame()
+    await checkSize(240, 120)
     host.style.writingMode = 'horizontal-tb'
     host.style.width = '180px'
     await nextFrame()
     await checkSize(180, 120)
+
+    // A caller can also set a vertical mode directly on the canvas.
+    b.canvas.style.writingMode = 'vertical-rl'
+    host.style.width = '240px'
+    await nextFrame()
+    await checkSize(240, 120)
     return true
   })
   await check('fixed grid items mount without a geometry read and still resize', async () => {
