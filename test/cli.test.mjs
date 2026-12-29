@@ -2,7 +2,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdir, mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -156,6 +156,18 @@ test('a batch continues past bad files and existing outputs, then lists the fail
   await assert.rejects(readFile(join(dir, 'bad.badge.png')), { code: 'ENOENT' })
 })
 
+test('a batch reports an invalid parent directory without blocking valid inputs', async () => {
+  const { dir, inputs: [good, file] } = await batch(['good.svg', 'regular-file'])
+  const bad = join(file, 'missing.svg')
+  await assert.rejects(run([good, bad, '-s', '64']), ({ code, stderr }) => {
+    assert.equal(code, 1)
+    assert.match(stderr, /1 of 2 files failed:/)
+    assert.ok(stderr.includes(`${bad}: `), stderr)
+    return true
+  })
+  pngSize(await readFile(join(dir, 'good.badge.png')), 64)
+})
+
 test('a batch protects every existing output and replaces each with --force', async () => {
   const { dir, inputs } = await batch(['one.svg', 'two.svg'])
   for (const name of ['one', 'two']) await writeFile(join(dir, `${name}.badge.png`), 'keep me')
@@ -189,6 +201,20 @@ test('inputs that share an output are rejected before rendering', async () => {
   await writeFile(source, svg)
   await assert.rejects(run([other, source, '--force']), /would overwrite another input/)
   assert.equal(await readFile(source, 'utf8'), svg)
+})
+
+test('a forced batch stops before writing if an output is hard-linked to another input', async () => {
+  const { dir, inputs } = await batch(['first.svg', 'a.svg', 'b.svg'])
+  const output = join(dir, 'a.badge.png')
+  await link(inputs[2], output)
+  const args = [...inputs, '--force', '-s', '64']
+  await assert.rejects(run(args), { code: 1, stderr: /would overwrite another input/ })
+  assert.equal(await readFile(inputs[2], 'utf8'), svg)
+  await assert.rejects(readFile(join(dir, 'first.badge.png')), { code: 'ENOENT' })
+
+  await rm(output)
+  await run(args)
+  for (const name of ['first', 'a', 'b']) pngSize(await readFile(join(dir, `${name}.badge.png`)), 64)
 })
 
 test('batch flag combinations are rejected before rendering', async () => {

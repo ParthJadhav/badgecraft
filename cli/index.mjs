@@ -56,8 +56,17 @@ function number(value, name, lo, hi, integer = false) {
   return n
 }
 
+async function fileIdentity(path, inspect) {
+  try {
+    const info = await inspect(path, { bigint: true })
+    if (info.isFile()) return `${info.dev}:${info.ino}`
+  } catch {
+    // Conversion reports inaccessible inputs and outputs individually.
+  }
+}
+
 /** Stop a batch before it writes two badges to one path, or a badge over one of its own inputs. */
-function rejectCollisions(files) {
+async function rejectCollisions(files) {
   // The default macOS and Windows file systems ignore case.
   const key = (path) => ['darwin', 'win32'].includes(process.platform) ? resolve(path).toLowerCase() : resolve(path)
   const sources = new Set(files.map(({ input }) => key(input)))
@@ -67,6 +76,17 @@ function rejectCollisions(files) {
     if (writers.has(target)) throw new Error(`${writers.get(target)} and ${input} would both write to ${output}.`)
     if (sources.has(target)) throw new Error(`The output for ${input} would overwrite another input: ${output}.`)
     writers.set(target, input)
+  }
+
+  // Hard links can give an input and output different paths to the same file.
+  const identities = new Set()
+  for (const { input } of files) {
+    const id = await fileIdentity(input, stat)
+    if (id) identities.add(id)
+  }
+  for (const { input, output } of files) {
+    const id = await fileIdentity(output, lstat)
+    if (identities.has(id)) throw new Error(`The output for ${input} would overwrite another input: ${output}.`)
   }
 }
 
@@ -122,8 +142,10 @@ async function main() {
   })
   if (args.help) return process.stdout.write(help)
   if (args.version) return process.stdout.write(`${JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version}\n`)
-  const { materials, framePaths, environments } = await import('../dist/index.js')
-  if (args['list-presets']) return process.stdout.write(`${Object.keys(materials).join('\n')}\n`)
+  if (args['list-presets']) {
+    const { materials } = await import('../dist/index.js')
+    return process.stdout.write(`${Object.keys(materials).join('\n')}\n`)
+  }
   if (!positionals.length) throw new Error('Provide one or more SVG files, or - for stdin. Run badgecraft --help for usage.')
   const outDir = args['out-dir']
   if (args.output !== undefined && positionals.length > 1) throw new Error('--output accepts one SVG file. Use --out-dir <folder> for several.')
@@ -134,7 +156,7 @@ async function main() {
     const { dir, name } = parse(input)
     return { input, output: args.output ?? (input === '-' ? 'badge.png' : resolve(outDir ?? dir, `${name}.badge.png`)) }
   })
-  if (files.length > 1) rejectCollisions(files)
+  if (files.length > 1) await rejectCollisions(files)
   // Every file in a batch is a .badge.png, so the first one stands for all in the checks below.
   const { input, output } = files[0]
   if (input !== '-' && output !== '-' && resolve(input) === resolve(output)) throw new Error('The output path must differ from the input SVG.')
@@ -145,6 +167,7 @@ async function main() {
     throw new Error('The output extension must match --format.')
   }
   const options = { format }
+  const { materials, framePaths, environments } = await import('../dist/index.js')
   for (const key of ['metal', 'base', 'enamel', 'frame', 'mode', 'environment']) {
     if (args[key] === undefined) continue
     const presets = key === 'frame' ? Object.keys(framePaths) : key === 'mode' ? ['auto', 'cloisonne', 'embossed'] : key === 'environment' ? Object.keys(environments) : Object.keys(materials)
