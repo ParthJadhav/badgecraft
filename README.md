@@ -16,6 +16,14 @@
 
 Drop an SVG into Studio, pick a finish, and drag to spin your badge. Export a transparent PNG or copy code to embed it in your site. Artwork stays in your browser.
 
+Use the [hosted Studio](https://www.parthjadhav.com/products/badgecraft/studio), or run the same editor on your own computer, for example with private artwork. No project setup needed:
+
+```sh
+npx badgecraft studio --open
+```
+
+The editor runs locally, requires Node.js 22+ and Google Chrome, and works offline after installation. See the [local Studio guide](docs/cli.md#interactive-web-studio) for ports and other details.
+
 ## Embed a badge
 
 ```sh
