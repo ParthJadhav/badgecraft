@@ -24,6 +24,10 @@ it('validates SVG copied from HTML with its missing namespaces declared', () => 
   const declared = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">${body}`
   expect(validateSvg(declared)).toBeNull()
   expect(parsed[1]).toBe(declared)
+
+  const prefixed = '<svg:svg xmlns:svg="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><svg:circle cx="5" cy="5" r="4"/></svg:svg>'
+  expect(validateSvg(prefixed)).toBeNull()
+  expect(parsed[2]).toBe(prefixed)
 })
 
 describe('Studio edits', () => {
