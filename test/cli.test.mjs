@@ -79,6 +79,19 @@ test('Node API exports WebP and JPEG', async () => {
   assert.equal(jpeg.subarray(0, 3).toString('hex'), 'ffd8ff')
 })
 
+test('SVG with a namespace prefix or no namespace renders like plain SVG', async () => {
+  const options = { size: 96 }
+  const plain = await renderBadge('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>', options)
+  pngSize(plain, 96)
+  const prefixed = '<svg:svg xmlns:svg="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><svg:circle cx="5" cy="5" r="4"/></svg:svg>'
+  assert.deepEqual(await renderBadge(prefixed, options), plain)
+  assert.deepEqual(await renderBadge('<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>', options), plain)
+  const input = join(temp, 'prefixed.svg')
+  await writeFile(input, prefixed)
+  await run([input, '-s', '96'])
+  assert.deepEqual(await readFile(join(temp, 'prefixed.badge.png')), plain)
+})
+
 test('invalid SVG, invisible artwork and invalid colors fail without creating output', async () => {
   await assert.rejects(renderBadge('<svg><invalid', { size: 64 }), /valid SVG/)
   await assert.rejects(renderBadge('<svg viewBox="0 0 100 100"/>', { size: 64 }), /no visible artwork/)

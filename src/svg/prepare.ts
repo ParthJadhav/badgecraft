@@ -59,9 +59,12 @@ export interface PreparedSvg {
   outline: number
 }
 
-/** Make loosely written SVG parseable as XML (missing namespaces are common in the wild). */
+/**
+ * Make loosely written SVG parseable as XML (missing namespaces are common in the wild).
+ * Prefixed roots like <svg:svg> are left alone: they already need a declaration of their own.
+ */
 export function ensureNamespaces(source: string): string {
-  return source.replace(/<svg\b[^>]*>/i, (tag) => {
+  return source.replace(/<svg(?=[\s/>])[^>]*>/i, (tag) => {
     let out = tag
     if (!/\sxmlns\s*=/.test(out)) out = out.replace(/<svg/i, `<svg xmlns="${SVG_NS}"`)
     if (/xlink:/.test(source) && !/xmlns:xlink\s*=/.test(out)) out = out.replace(/<svg/i, `<svg xmlns:xlink="${XLINK_NS}"`)

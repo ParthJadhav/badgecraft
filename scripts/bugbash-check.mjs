@@ -443,6 +443,10 @@ try {
         '<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" viewBox="0 0 20 20" inkscape:version="1.4" sodipodi:docname="logo.svg"><rect width="20" height="20" fill="#e33"/></svg>',
         '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#e33"/></svg>',
       ],
+      'a namespace prefix on every element': [
+        '<svg:svg xmlns:svg="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><svg:rect width="20" height="20" fill="#36c"/><svg:circle cx="10" cy="10" r="6" fill="#e33"/></svg:svg>',
+        '<svg viewBox="0 0 20 20"><rect width="20" height="20" fill="#36c"/><circle cx="10" cy="10" r="6" fill="#e33"/></svg>',
+      ],
       'a prefixed attribute on <use>': [
         '<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 20 20"><defs><rect id="s" width="10" height="20" fill="#e33"/></defs><use href="#s" x="10" inkscape:label="Bar"/></svg>',
         '<svg viewBox="0 0 20 20"><rect x="10" width="10" height="20" fill="#e33"/></svg>',
