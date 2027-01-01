@@ -14,16 +14,17 @@ interface InspectorProps {
   state: StudioState
   library: ArtworkLibrary
   error: string | null
+  importError: string | null
   edit: Edit
   onFile: (file: File | undefined) => void
 }
 
-export function Inspector({ state, library, error, edit, onFile }: InspectorProps) {
+export function Inspector({ state, library, error, importError, edit, onFile }: InspectorProps) {
   return (
     <div className="inspector-scroll">
       <section className="step" aria-labelledby="step-artwork">
         <StepHeading id="step-artwork" index={1} title="Artwork" detail="Pick an example or drop in your own SVG." />
-        <ArtworkPicker state={state} library={library} error={error} edit={edit} onFile={onFile} />
+        <ArtworkPicker state={state} library={library} error={error} importError={importError} edit={edit} onFile={onFile} />
       </section>
       <section className="step" aria-labelledby="step-finish">
         <StepHeading id="step-finish" index={2} title="Finish" detail="Choose the materials and frame." />
@@ -54,7 +55,7 @@ function StepHeading({ id, index, title, detail }: { id: string; index: number; 
 
 const svgDataUrl = (source: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(ensureNamespaces(source))}`
 
-function ArtworkPicker({ state, library, error, edit, onFile }: InspectorProps) {
+function ArtworkPicker({ state, library, error, importError, edit, onFile }: InspectorProps) {
   const fileInput = useRef<HTMLInputElement>(null)
   const pasteId = useId()
   const [pasteOpen, setPasteOpen] = useState(false)
@@ -104,6 +105,7 @@ function ArtworkPicker({ state, library, error, edit, onFile }: InspectorProps) 
           }}
         />
       </div>
+      {importError && <p className="field-error" role="alert" id="import-error">{importError}</p>}
       {error && <p className="field-error" role="alert" id="artwork-error">{error}{state.artwork === 'custom' ? ' Your last good preview is still shown.' : ''}</p>}
       <div className="paste" id={`${pasteId}-field`} hidden={!pasteOpen}>
         <label htmlFor={pasteId} className="sr-only">SVG source</label>

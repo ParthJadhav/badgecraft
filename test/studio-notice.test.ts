@@ -1,7 +1,7 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Inspector } from '../playground/site/studio/Inspector'
-import { defaultState, STORAGE_KEY, type StudioState } from '../playground/site/studio/model'
+import { defaultState, MAX_SVG_BYTES, STORAGE_KEY, SVG_TOO_LARGE, type StudioState } from '../playground/site/studio/model'
 import { Stage } from '../playground/site/studio/Stage'
 import { Studio } from '../playground/site/studio/Studio'
 
@@ -77,14 +77,23 @@ const notice = () => {
 const reset = () => find(({ props }) => props.className?.includes('topbar-reset'))!.props.onClick()
 const toolbar = (label: 'Undo' | 'Redo') => find(({ props }) => props['aria-label'] === label)!.props.onClick()
 const chooseMetal = (metal: StudioState['metal']) => find(({ type }) => type === Inspector)!.props.edit({ metal }, 'metal')
+const inspector = () => find(({ type }) => type === Inspector)!.props
+const importFile = (name: string, content: string, type = '') => inspector().onFile(new File([content], name, { type })) as Promise<void>
+/** Whether Get code and Download PNG are disabled, in that order. */
+const blocked = () => {
+  const elements = render()
+  const code = elements.find(({ type, props }) => type === 'button' && Children.toArray(props.children).some(child => isValidElement<{ children?: ReactNode }>(child) && child.props.children === 'Get code'))!
+  return [code, elements.find(({ props }) => props.id === 'png')!].map(({ props }) => props.disabled)
+}
+const notSvg = 'Choose an .svg file. Export your artwork as SVG from your design tool first.'
 
 beforeEach(() => {
   hooks.state.length = 0
   vi.stubGlobal('location', { search: '', pathname: '/studio.html' })
   vi.stubGlobal('localStorage', { getItem: (key: string) => key === STORAGE_KEY ? JSON.stringify(draft) : null })
   vi.stubGlobal('DOMParser', class {
-    parseFromString() {
-      return { querySelector: () => null, documentElement: { localName: 'svg', namespaceURI: 'http://www.w3.org/2000/svg' } }
+    parseFromString(source: string) {
+      return { querySelector: () => source.includes('<broken>') ? {} : null, documentElement: { localName: 'svg', namespaceURI: 'http://www.w3.org/2000/svg' } }
     }
   })
 })
@@ -146,4 +155,62 @@ it('leaves ordinary notices in place while editing', () => {
   expect(notice()).toEqual({ text: welcome, undo: undefined })
   chooseMetal('copper')
   expect(notice()?.text).toBe(welcome)
+})
+
+it.each([
+  ['a PNG', 'photo.png', 'png', 'image/png', notSvg],
+  ['an oversized SVG', 'large.svg', 'x'.repeat(MAX_SVG_BYTES + 1), 'image/svg+xml', SVG_TOO_LARGE],
+])('keeps export available after refusing %s', async (_, name, content, type, message) => {
+  await importFile(name, content, type)
+  expect(blocked()).toEqual([false, false])
+  expect(badge()).toEqual(draft)
+  expect(inspector()).toMatchObject({ error: null, importError: message })
+
+  await importFile('valid.svg', '<svg><path id="new"/></svg>')
+  expect(blocked()).toEqual([false, false])
+  expect(badge().customName).toBe('valid.svg')
+  expect(inspector()).toMatchObject({ error: null, importError: null })
+})
+
+it('keeps export available after a file that cannot be read', async () => {
+  const file = new File([], 'moved.svg')
+  file.text = () => Promise.reject(new Error('NotFoundError'))
+  await inspector().onFile(file)
+  expect(blocked()).toEqual([false, false])
+  expect(inspector().importError).toBe('Could not read this file. Try importing it again.')
+})
+
+it('clears a refused import on the next change', async () => {
+  await importFile('photo.png', 'png')
+  chooseMetal('copper')
+  expect(inspector().importError).toBeNull()
+  await importFile('photo.png', 'png')
+  toolbar('Undo')
+  expect(inspector().importError).toBeNull()
+  await importFile('photo.png', 'png')
+  reset()
+  expect(inspector().importError).toBeNull()
+})
+
+it('still blocks export for broken pasted artwork, before and after a refused import', async () => {
+  inspector().edit({ artwork: 'custom', custom: '<svg><broken>' }, 'custom')
+  expect(blocked()).toEqual([true, true])
+  const { error } = inspector()
+  expect(error).toContain('could not be read')
+
+  await importFile('photo.png', 'png')
+  expect(blocked()).toEqual([true, true])
+  expect(inspector()).toMatchObject({ error, importError: notSvg })
+
+  await importFile('valid.svg', '<svg><path id="new"/></svg>')
+  expect(blocked()).toEqual([false, false])
+  expect(inspector()).toMatchObject({ error: null, importError: null })
+})
+
+it('still blocks export after a render failure followed by a refused import', async () => {
+  find(({ type }) => type === Stage)!.props.onRenderError('Could not draw this badge.')
+  expect(blocked()).toEqual([true, true])
+  await importFile('photo.png', 'png')
+  expect(blocked()).toEqual([true, true])
+  expect(inspector()).toMatchObject({ error: 'Could not draw this badge.', importError: notSvg })
 })
