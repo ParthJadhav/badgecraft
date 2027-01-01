@@ -47,7 +47,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
   const [start] = useState(readStart)
   const reducer = useMemo(() => historyReducer(library), [library])
   const [history, dispatch] = useReducer(reducer, start.state, (state) => createHistory(state, library))
-  const { present, committed, error } = history
+  const { present, committed, error, importError } = history
   const pending = present !== committed
   // A fallback for an invalid restored draft is also just a preview.
   const preview = !history.hasEdited && (start.fromLink || pending)
@@ -69,11 +69,11 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
     if (!file) return
     const token = ++importToken.current
     if (!/\.svg$/i.test(file.name) && file.type !== 'image/svg+xml') {
-      dispatch({ type: 'reject', error: 'Choose an .svg file. Export your artwork as SVG from your design tool first.' })
+      dispatch({ type: 'refuseImport', error: 'Choose an .svg file. Export your artwork as SVG from your design tool first.' })
       return
     }
     if (file.size > MAX_SVG_BYTES) {
-      dispatch({ type: 'reject', error: SVG_TOO_LARGE })
+      dispatch({ type: 'refuseImport', error: SVG_TOO_LARGE })
       return
     }
     try {
@@ -81,7 +81,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
       if (token !== importToken.current) return
       dispatch({ type: 'edit', patch: { artwork: 'custom', custom: text, customName: file.name }, key: 'import', at: performance.now() })
     } catch {
-      if (token === importToken.current) dispatch({ type: 'reject', error: 'Could not read this file. Try importing it again.' })
+      if (token === importToken.current) dispatch({ type: 'refuseImport', error: 'Could not read this file. Try importing it again.' })
     }
   }, [])
 
@@ -225,7 +225,7 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
       <main className="workspace">
         <Stage state={committed} library={library} dropActive={dropActive} onRenderError={(message) => dispatch({ type: 'reject', error: message })} />
         <aside className="inspector" aria-label="Badge settings">
-          <Inspector state={present} library={library} error={error} edit={edit} onFile={importFile} />
+          <Inspector state={present} library={library} error={error} importError={importError} edit={edit} onFile={importFile} />
           <p className="privacy-note">Your artwork never leaves this browser.</p>
         </aside>
       </main>

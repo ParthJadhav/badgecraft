@@ -14,6 +14,8 @@ export interface History {
   /** Stays true across undo and redo once a valid edit has been made. */
   hasEdited: boolean
   error: string | null
+  /** Why the last file was refused. The current artwork is unaffected, so this never blocks export. */
+  importError: string | null
   /** Validation of present.custom, even while trying examples. Undefined until checked, null when valid. */
   customError: string | null | undefined
   example: { source: string; error: string | null } | undefined
@@ -25,6 +27,7 @@ export type HistoryAction =
   | { type: 'edit'; patch: Partial<StudioState>; key: string; at: number }
   | { type: 'replace'; state: StudioState }
   | { type: 'reject'; error: string }
+  | { type: 'refuseImport'; error: string }
   | { type: 'undo' }
   | { type: 'redo' }
 
@@ -35,7 +38,7 @@ export function artworkSource(state: StudioState, library: ArtworkLibrary): stri
 export function createHistory(state: StudioState, library: ArtworkLibrary): History {
   const validation = check(state, library)
   // A restored draft that no longer renders still opens, over a working preview.
-  return { past: [], present: state, future: [], committed: validation.error ? defaultState() : state, hasEdited: false, ...validation, lastKey: null, lastAt: 0 }
+  return { past: [], present: state, future: [], committed: validation.error ? defaultState() : state, hasEdited: false, ...validation, importError: null, lastKey: null, lastAt: 0 }
 }
 
 function check(state: StudioState, library: ArtworkLibrary, previous?: History) {
@@ -59,7 +62,7 @@ function settle(history: History, present: StudioState, library: ArtworkLibrary,
   // Reset explicitly replaces the saved draft even when the preview already matches the default.
   const hasEdited = history.hasEdited || (!validation.error &&
     (reset || (Object.keys(committed) as (keyof StudioState)[]).some((key) => committed[key] !== history.committed[key])))
-  return { ...history, present, ...validation, committed, hasEdited }
+  return { ...history, present, ...validation, importError: null, committed, hasEdited }
 }
 
 export function historyReducer(library: ArtworkLibrary) {
@@ -76,6 +79,8 @@ export function historyReducer(library: ArtworkLibrary) {
         return { ...settle(history, action.state, library, true), past: [...history.past, history.present].slice(-LIMIT), future: [], lastKey: null }
       case 'reject':
         return { ...history, error: action.error }
+      case 'refuseImport':
+        return { ...history, importError: action.error }
       case 'undo': {
         const previous = history.past.at(-1)
         if (!previous) return history
