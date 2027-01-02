@@ -226,7 +226,6 @@ export function Studio({ library }: { library: ArtworkLibrary }) {
         <Stage state={committed} library={library} dropActive={dropActive} onRenderError={(message) => dispatch({ type: 'reject', error: message })} />
         <aside className="inspector" aria-label="Badge settings">
           <Inspector state={present} library={library} error={error} importError={importError} edit={edit} onFile={importFile} />
-          <p className="privacy-note">Your artwork never leaves this browser.</p>
         </aside>
       </main>
 

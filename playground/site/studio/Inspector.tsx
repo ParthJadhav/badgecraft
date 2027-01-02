@@ -23,7 +23,7 @@ export function Inspector({ state, library, error, importError, edit, onFile }: 
   return (
     <div className="inspector-scroll">
       <section className="step" aria-labelledby="step-artwork">
-        <StepHeading id="step-artwork" index={1} title="Artwork" detail="Pick an example or drop in your own SVG." />
+        <StepHeading id="step-artwork" index={1} title="Artwork" detail="Drop in your own SVG. It stays on this device." />
         <ArtworkPicker state={state} library={library} error={error} importError={importError} edit={edit} onFile={onFile} />
       </section>
       <section className="step" aria-labelledby="step-finish">
