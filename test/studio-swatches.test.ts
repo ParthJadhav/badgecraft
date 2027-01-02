@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { baseChoices, enamelChoices, metalChoices, swatch } from '../playground/site/shared/finishes'
 
@@ -14,4 +15,10 @@ it('keeps the pure white highlight for polished metals only', () => {
     expect(swatch(name)).toContain(tint)
   }
   expect(swatch('matte-gold')).not.toContain('#ffffff 0')
+})
+
+it('gives tablets one column per metal, so the row ends at the panel edge', () => {
+  const css = readFileSync(new URL('../playground/site/studio/studio.css', import.meta.url), 'utf8')
+  const columns = css.match(/\.swatches \{ grid-template-columns: repeat\((\d+), var\(--swatch\)\)/)?.[1]
+  expect(Number(columns)).toBe(metalChoices.length)
 })

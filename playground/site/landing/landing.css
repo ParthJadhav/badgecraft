@@ -29,10 +29,11 @@ html { scroll-behavior: smooth; scroll-padding-top: 80px; }
 .install-chip code { font: 13.5px var(--mono); color: var(--text); }
 .install-prompt { font: 13.5px var(--mono); color: var(--muted); }
 
-.hero-visual { position: relative; display: grid; justify-items: center; gap: 18px; }
+.hero-visual { position: relative; display: grid; justify-items: center; }
 .hero-glow { position: absolute; inset: 4% 8% 22%; border-radius: 50%; background: radial-gradient(closest-side, rgb(241 211 139 / 0.16), transparent); filter: blur(10px); pointer-events: none; }
 .hero-badge { position: relative; width: min(100%, 460px); aspect-ratio: 1; }
-.hero-finishes { margin: 0; padding: 0; border: 0; min-width: 0; text-align: center; }
+/* Overlaps the clear space at the bottom of the badge's canvas, and stays clickable above it. */
+.hero-finishes { position: relative; margin: -16px 0 0; padding: 0; border: 0; min-width: 0; text-align: center; }
 .hero-finishes legend { padding: 0; margin: 0 auto 10px; font-size: 12.5px; color: var(--muted); }
 .hero-finishes > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .finish-chip { position: relative;
@@ -135,7 +136,8 @@ html { scroll-behavior: smooth; scroll-padding-top: 80px; }
   /* The badge's canvas has its own clear space. Without more around it, the main
      button stays on the first screen even where the headline takes three lines. */
   .hero-visual { gap: 4px; margin-top: 0; }
-  .hero-finishes > div { display: grid; grid-template-columns: repeat(2, auto); justify-content: center; }
+  .hero-finishes { margin-top: 0; }
+  .hero-finishes > div { display: grid; grid-template-columns: repeat(2, 1fr); width: max-content; max-width: 100%; margin-inline: auto; }
   .hero-lede { font-size: 16.5px; }
   .hero-actions { flex-direction: column; align-items: stretch; width: 100%; }
   .install-chip { justify-content: center; }
